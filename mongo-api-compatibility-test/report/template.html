@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MongoDB API compatibility test report</title>
+<style>
+:root{
+  --bg:#f7f8fa; --surface:#ffffff; --ink:#15191f; --ink2:#454d5a; --ink3:#697282; --line:#dde1e8; --line2:#eceff3;
+  --accent:#2457c5; --code-bg:#f1f3f6;
+  --pass:#12703f; --pass-bg:#e3f3ea; --pass-bar:#2f9e63;
+  --known:#2749b8; --known-bg:#e6ecfb; --known-bar:#4a72e0;
+  --warn:#8a5400; --warn-bg:#fbefd5; --warn-bar:#d99a1e;
+  --fail:#b3261e; --fail-bg:#fbe5e3; --fail-bar:#d9453b;
+  --error:#8a2a86; --error-bg:#f5e4f4; --error-bar:#b552b1;
+  --skip:#566070; --skip-bg:#eceff3; --skip-bar:#a2abb8;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#101318; --surface:#171b22; --ink:#e8ebf0; --ink2:#b4bcc8; --ink3:#8a94a3; --line:#2a303a; --line2:#212731;
+    --accent:#7ea2ff; --code-bg:#0e1116;
+    --pass:#5fd394; --pass-bg:#15301f; --pass-bar:#2f9e63;
+    --known:#9db6ff; --known-bg:#1b2747; --known-bar:#5b82ee;
+    --warn:#f0be5c; --warn-bg:#35280f; --warn-bar:#d99a1e;
+    --fail:#ff8f86; --fail-bg:#3d1a18; --fail-bar:#e5564b;
+    --error:#e59be1; --error-bg:#35173a; --error-bar:#b552b1;
+    --skip:#a9b2c0; --skip-bg:#232932; --skip-bar:#5d6674;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#101318; --surface:#171b22; --ink:#e8ebf0; --ink2:#b4bcc8; --ink3:#8a94a3; --line:#2a303a; --line2:#212731;
+  --accent:#7ea2ff; --code-bg:#0e1116;
+  --pass:#5fd394; --pass-bg:#15301f; --pass-bar:#2f9e63;
+  --known:#9db6ff; --known-bg:#1b2747; --known-bar:#5b82ee;
+  --warn:#f0be5c; --warn-bg:#35280f; --warn-bar:#d99a1e;
+  --fail:#ff8f86; --fail-bg:#3d1a18; --fail-bar:#e5564b;
+  --error:#e59be1; --error-bg:#35173a; --error-bar:#b552b1;
+  --skip:#a9b2c0; --skip-bg:#232932; --skip-bar:#5d6674;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--accent)}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+code{background:var(--code-bg);padding:.08em .35em;border-radius:4px;font-size:.88em}
+.wrap{max-width:1120px;margin:0 auto;padding:0 16px}
+header.top{background:var(--surface);border-bottom:1px solid var(--line);padding:28px 0 20px}
+header.top h1{margin:0 0 6px;font-size:26px;letter-spacing:-.01em}
+header.top p{margin:0;color:var(--ink2);max-width:80ch}
+.meta{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:12px;color:var(--ink3);font-size:13px}
+nav.toc{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+nav.toc .wrap{display:flex;gap:4px 18px;flex-wrap:wrap;padding-top:9px;padding-bottom:9px;font-size:13.5px}
+nav.toc a{text-decoration:none;color:var(--ink2)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:8px 0 64px}
+section.block{margin-top:36px}
+h2{font-size:21px;margin:0 0 10px;letter-spacing:-.005em}
+h3{font-size:16.5px;margin:26px 0 6px}
+h3 .cnt{color:var(--ink3);font-weight:400;font-size:13px;margin-left:8px}
+p,li{margin:.5em 0;overflow-wrap:anywhere}
+.lede{color:var(--ink2);max-width:80ch}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:18px 0}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.kv1{font-size:30px;font-weight:650;letter-spacing:-.02em;line-height:1.1}
+.kl{color:var(--ink2);font-size:13px;margin-top:4px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:12px 0}
+.card h3:first-child{margin-top:0}
+.tablewrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%}
+th,td{padding:9px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line2)}
+thead th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink3);font-weight:600;white-space:nowrap}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+table.results th[scope=row]{font-weight:500;min-width:300px}
+.envname{display:block}
+.envbar{display:block;margin-top:6px}
+table.areas th[scope=row]{font-weight:500;min-width:210px}
+.sub{display:block;color:var(--ink3);font-size:12px;font-weight:400}
+.areabar{min-width:90px}
+.bar{display:flex;gap:2px;height:9px;min-width:80px}
+.seg{border-radius:2px;min-width:3px}
+.seg-PASS{background:var(--pass-bar)}.seg-KNOWN{background:var(--known-bar)}.seg-WARN{background:var(--warn-bar)}
+.seg-FAIL{background:var(--fail-bar)}.seg-ERROR{background:var(--error-bar)}.seg-SKIP{background:var(--skip-bar)}
+.st{display:inline-flex;gap:5px;align-items:center;font-size:12px;font-weight:650;letter-spacing:.02em;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.st.sm{padding:1px 7px;font-size:11.5px}
+.st-PASS{color:var(--pass);background:var(--pass-bg)}.st-KNOWN{color:var(--known);background:var(--known-bg)}
+.st-WARN{color:var(--warn);background:var(--warn-bg)}.st-FAIL{color:var(--fail);background:var(--fail-bg)}
+.st-ERROR{color:var(--error);background:var(--error-bg)}.st-SKIP{color:var(--skip);background:var(--skip-bg)}
+ul.legend{list-style:none;padding:0;margin:10px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:6px 18px}
+ul.legend li{display:flex;gap:10px;align-items:baseline;color:var(--ink2);font-size:13.5px}
+.callout{border-left:4px solid var(--known-bar);background:var(--known-bg);padding:12px 16px;border-radius:0 8px 8px 0;margin:14px 0}
+.callout.warn{border-color:var(--warn-bar);background:var(--warn-bg)}
+.callout.ok{border-color:var(--pass-bar);background:var(--pass-bg)}
+.callout p:first-child{margin-top:0}.callout p:last-child{margin-bottom:0}
+table.diffs td:first-child,table.diffs th:first-child{white-space:nowrap}
+pre{background:var(--code-bg);border:1px solid var(--line2);border-radius:8px;padding:12px 14px;overflow:auto;font-size:12.5px;line-height:1.5;margin:8px 0}
+pre code{background:none;padding:0;font-size:inherit}
+.diff .add{color:var(--pass)}.diff .del{color:var(--fail)}.diff .hunk{color:var(--ink3)}
+ol.steps{padding-left:1.2em}ol.steps li{margin:.5em 0}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:center;position:sticky;top:42px;z-index:4;background:var(--bg);padding:8px 0}
+.filters input,.filters select,.filters button{font:inherit;font-size:14px;padding:7px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+.filters input{flex:1 1 240px;min-width:180px}
+.filters button{cursor:pointer}
+.filters button:hover{border-color:var(--accent)}
+#shown{color:var(--ink3);font-size:13px}
+.areaintro{color:var(--ink2);max-width:90ch;margin:0 0 8px}
+details.case{background:var(--surface);border:1px solid var(--line);border-radius:9px;margin:6px 0}
+details.case[open]{border-color:var(--accent)}
+details.case>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:52px 1fr auto;gap:10px;align-items:center;padding:9px 12px}
+details.case>summary::-webkit-details-marker{display:none}
+details.case>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+.cid{font:600 13px ui-monospace,Menlo,monospace;color:var(--ink2)}
+.cname{overflow-wrap:anywhere}
+.dots{display:flex;gap:3px}
+.dot{width:22px;height:22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+.dot-PASS{color:var(--pass);background:var(--pass-bg)}.dot-KNOWN{color:var(--known);background:var(--known-bg)}
+.dot-WARN{color:var(--warn);background:var(--warn-bg)}.dot-FAIL{color:var(--fail);background:var(--fail-bg)}
+.dot-ERROR{color:var(--error);background:var(--error-bg)}.dot-SKIP{color:var(--skip);background:var(--skip-bg)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.cbody{padding:2px 14px 14px;border-top:1px solid var(--line2)}
+dl.kv{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;margin:12px 0}
+dl.kv dt{color:var(--ink3);font-size:13px}dl.kv dd{margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.op{font:12px ui-monospace,Menlo,monospace;padding:1px 7px;border-radius:5px;background:var(--code-bg);border:1px solid var(--line2);color:var(--ink2)}
+.op.api{border-color:var(--known-bar);color:var(--known)}
+table.envres{font-size:13px;margin:6px 0}
+table.envres th,table.envres td{padding:5px 8px}
+table.envres .tm{white-space:nowrap;color:var(--ink3);font-variant-numeric:tabular-nums}
+table.envres .det{color:var(--ink2);overflow-wrap:anywhere;max-width:620px}
+.known{background:var(--known-bg);border-radius:8px;padding:8px 12px;margin:12px 0 4px;color:var(--ink)}
+.srchead{font-size:12px;color:var(--ink3);margin-top:12px}
+.hidden{display:none!important}
+footer{border-top:1px solid var(--line);padding:20px 0 40px;color:var(--ink3);font-size:13px}
+.themebtn{float:right;font:inherit;font-size:13px;padding:4px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink2);cursor:pointer}
+@media (max-width:640px){
+  details.case>summary{grid-template-columns:44px 1fr}
+  .dots{grid-column:1/-1}
+  dl.kv{grid-template-columns:1fr}
+  header.top h1{font-size:22px}
+}
+@media print{
+  nav.toc,.filters,.themebtn{display:none}
+  details.case{break-inside:avoid}
+  body{background:#fff}
+}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <button class="themebtn" id="themebtn" type="button" aria-label="Switch between light and dark">Light / dark</button>
+  <h1>MongoDB API compatibility test report</h1>
+  <p>Does an application get the same answers, the same errors and the same data through the proxy (<code>mongodb-atlas-proxy</code>, built on top of <code>mongobetween</code>) as it gets from MongoDB directly? 157 cases run once on each path, on identical data, and compared field by field.</p>
+  <div class="meta"><span>Runs: 2026-12-10 and 2026-12-11</span><span>Suite: <code>mongo-api-compatibility-test/</code> (Go, driver 1.14.0)</span><span>Proxy: telemetry build v2 (before) and the same build with the wire-version fix (deployed to EC2 on 2026-12-11)</span></div>
+</div></header>
+
+<nav class="toc"><div class="wrap">
+  <a href="#summary">Summary</a><a href="#differences">Differences found</a><a href="#wire-fix">Wire-version fix</a><a href="#coverage">Coverage</a><a href="#cases">All cases</a><a href="#method">Method</a><a href="#limits">Not covered</a><a href="#reproduce">Reproduce</a>
+</div></nav>
+
+<main class="wrap">
+
+<section class="block" id="summary">
+  <h2>Summary</h2>
+  <p class="lede">No case failed on any server or on Atlas. Four differences were found and each has a case in the suite. Three of them came from how the proxy answers the connection handshake. The fix for those three is now deployed on EC2 and, on Atlas, 156 of 157 cases pass. The fourth, secondary reads, is a feature the proxy does not have yet, so it stays a documented difference.</p>
+  {{KPI}}
+  <h3>Results by environment</h3>
+  {{ENVTABLE}}
+  <p style="color:var(--ink3);font-size:13px">Counts are cases. The first four rows ran on the proxy build from before the fix (the three handshake differences show as KNOWN there). The last two rows ran with the fix: first against a local server, then on Atlas through the proxy deployed on EC2.</p>
+  <h3>What the statuses mean</h3>
+  <ul class="legend">{{LEGEND}}</ul>
+  <div class="callout">
+    <p><strong>Read these before relying on the numbers.</strong></p>
+    <ul style="margin:.4em 0 0 1.1em;padding:0">
+      <li>The first Atlas run (before the fix) recorded one WARN (G10, an error message that contained a transaction number). The comparison was fixed afterwards, and the second Atlas run, which covers the whole suite, has no WARN. Both runs are shown.</li>
+      <li>The 5.0 run recorded one WARN of the same kind; it was fixed in the comparison and the transaction cases pass when rerun.</li>
+      <li>SKIPs are cases the server cannot run: on 5.0 they need a newer server, and on one node the secondary read cases need more members.</li>
+      <li>Timings in the case details are a by-product of the runs, not a performance measurement.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="block" id="differences">
+  <h2>Differences found</h2>
+  <p class="lede">Click a case ID to open its details. The first three are fixed and their cases now guard the fix. I07 stays KNOWN with its reason.</p>
+  <div class="tablewrap"><table class="diffs">
+    <thead><tr><th>Case</th><th>What differed</th><th>Cause</th><th>Effect on an application</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td><a href="#case-A03">A03</a></td><td><code>isMaster</code> reports <code>maxWireVersion</code> 8. The server reports 13 (MongoDB 5.0) or 25 (8.0).</td><td>The proxy answers the legacy handshake itself with a fixed reply (<code>mongo/ismaster.go</code>).</td><td>Drivers treat the server as MongoDB 4.2 and do not enable newer features.</td><td>Fixed, passes on Atlas</td></tr>
+      <tr><td><a href="#case-W05">W05</a></td><td>Snapshot sessions fail on the client with “snapshot reads require MongoDB 5.0 or later”.</td><td>Same fixed wire version: the driver checks it before sending anything.</td><td><code>snapshot: true</code> sessions cannot be used.</td><td>Fixed, passes on Atlas</td></tr>
+      <tr><td><a href="#case-K02">K02</a></td><td>A client that sets the Stable API (<code>serverApi</code>) cannot use the proxy at all.</td><td>Such a driver handshakes and monitors with <code>hello</code>. The proxy forwards it unchanged, with the client metadata, over a pooled connection that has already done its handshake. The server answers <code>ClientMetadataCannotBeMutated</code>. <strong>This is not a wire-version problem</strong>; it was first attributed to it by mistake.</td><td>Every operation fails with a server selection timeout after 20 s.</td><td>Fixed, passes on Atlas</td></tr>
+      <tr><td><a href="#case-I07">I07</a></td><td>A read with a secondary read preference is served by the primary.</td><td>Replica set routing is not built (listed as not built in the README).</td><td>Reads never use secondaries. The answers are still correct.</td><td>Not built (skipped on one node)</td></tr>
+    </tbody></table></div>
+  <p>Held up: multi-document transactions (commit, abort, write conflicts and retries, 20 at once, 10,000 inserts in one), bulk writes of 45,000 operations with partial failure, cursors with thousands of <code>getMore</code> calls and 40 open at once, change streams with resume, tailable cursors, unacknowledged writes, 60 MB messages, retryable write replay, GridFS and every BSON type.</p>
+</section>
+
+<section class="block" id="wire-fix">
+  <h2>What change fixes the wire-version issue</h2>
+  <p class="lede">Two changes in the proxy, both in how it answers the handshake. They are part of this repository (<code>mongo/ismaster.go</code>, <code>mongo/command.go</code>), were tested before the rename to mongodb-atlas-proxy, and were deployed to the EC2 proxy on 2026-12-11.</p>
+
+  <div class="callout warn">
+    <p><strong>Correction.</strong> An earlier version of this report said that A03, K02 and W05 had one cause, the fixed <code>maxWireVersion</code> 8. That is true for A03 and W05 only. K02 was reproduced locally and fails for the reason below; a wire version of 8 plays no part in it.</p>
+  </div>
+
+  <div class="card">
+    <h3>1. Report the servers’ real wire versions (fixes A03, W05)</h3>
+    <p><code>mongo/ismaster.go</code> hard-codes <code>maxWireVersion: 8</code> and <code>minWireVersion: 0</code>. Drivers gate features on that number, for example snapshot reads (13), the retryable-error labels (9), sending the read preference in the command (13). Take the numbers from the proxy’s own view of the upstream servers instead:</p>
+    <ul>
+      <li><code>maxWireVersion</code> = the lowest <code>maxWireVersion</code> among the discovered servers, because a client can be routed to any of them.</li>
+      <li><code>minWireVersion</code> = the highest <code>minWireVersion</code> among them.</li>
+      <li>If no server has been discovered yet, keep the old 0 / 8, so behaviour at start-up does not change.</li>
+    </ul>
+    <p>The call site in <code>proxy/connection.go</code> already has the topology (<code>client.Description()</code>), so it passes the whole description instead of only its <code>Kind</code>. The values follow the cluster: after an Atlas version change the proxy reports the new range on the next topology update, and clients pick it up at their next heartbeat (every 10 s by default).</p>
+  </div>
+
+  <div class="card">
+    <h3>2. Answer <code>hello</code> in the proxy, the way <code>isMaster</code> is answered (fixes K02)</h3>
+    <p>The proxy recognises only <code>isMaster</code> and <code>ismaster</code> as a handshake (<code>IsIsMasterDoc</code> in <code>mongo/command.go</code>). A driver using the Stable API or load balancing sends <code>hello</code> instead, so the proxy forwards it. The pooled connection to the server has already done its own handshake, and the server refuses a second one that carries client metadata. Changes:</p>
+    <ul>
+      <li><code>IsIsMasterDoc</code> also accepts <code>hello</code>.</li>
+      <li><code>IsMasterResponse</code> takes the request, and replies in its format: OP_REPLY for the legacy OP_QUERY handshake, OP_MSG for an OP_MSG <code>isMaster</code> or <code>hello</code> (the old code always sent OP_REPLY).</li>
+      <li>The reply never contains <code>topologyVersion</code>. Without it drivers poll the proxy every heartbeat interval instead of opening a streaming (awaitable) heartbeat, which the proxy cannot relay.</li>
+      <li>The reply also gains <code>isWritablePrimary</code> and <code>readOnly</code>, so the fields a client reads from <code>hello</code> match the server’s.</li>
+    </ul>
+    <p><strong>Why not only strip the <code>client</code> field and keep forwarding?</strong> I tried it first and K02 passed. But a forwarded <code>hello</code> also carries <code>topologyVersion</code> and <code>maxAwaitTimeMS</code>, which ask the server to hold the reply for up to 10 s. During testing one long-running proxy returned a stale <code>hello</code> reply to a later <code>listCollections</code>. I could not reproduce it in four retries and have not proven the cause, but answering <code>hello</code> locally removes that path, so I chose it.</p>
+  </div>
+
+  <h3>Files changed</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>File</th><th>Change</th></tr></thead>
+    <tbody>
+      <tr><td><code>mongo/ismaster.go</code></td><td><code>wireVersions(topology)</code> added. <code>IsMasterResponse(request, topology)</code> replaces <code>(responseTo, kind)</code> and returns OP_MSG or OP_REPLY. <code>isWritablePrimary</code> and <code>readOnly</code> added to the mongos-style document.</td></tr>
+      <tr><td><code>mongo/command.go</code></td><td><code>IsIsMasterDoc</code> treats <code>hello</code> as a handshake.</td></tr>
+      <tr><td><code>proxy/connection.go</code></td><td>Passes <code>msg.Op</code> and <code>client.Description()</code> to <code>IsMasterResponse</code>.</td></tr>
+      <tr><td><code>mongo/ismaster_test.go</code></td><td>Updated for the new signature. New tests: wire versions follow the servers, the lowest maximum wins, nothing discovered gives 0 / 8, and <code>hello</code> is answered locally in OP_MSG, without <code>topologyVersion</code>, addressed to the request.</td></tr>
+    </tbody></table></div>
+
+  <h3>How it was checked</h3>
+  <ul>
+    <li>Unit tests in <code>mongo/</code> pass.</li>
+    <li>Against a fresh container (MongoDB 8.0.40), a Stable API client through the original proxy never connects (repeated <code>ClientMetadataCannotBeMutated</code> heartbeats, then a server selection timeout). Through the patched proxy it connects, reports <code>maxWireVersion</code> 25, and inserts.</li>
+    <li>The whole suite through the patched proxy, 8.0.40 one-node replica set: <strong>155 PASS, 2 SKIP</strong> (the secondary-read cases need three nodes). A03, K02 and W05 pass.</li>
+    <li>The whole suite on Atlas (8.0.40, 3 nodes) from EC2, through the deployed proxy with the fix: <strong>156 PASS, 1 KNOWN</strong> (I07). The <code>Known</code> text had been removed from A03, K02 and W05 beforehand, so a failure there would have shown as FAIL. K02 took 55 ms through the proxy; on the old proxy it spent about 80 s on timeouts. No scratch database was left on the cluster afterwards.</li>
+  </ul>
+  <div class="callout">
+    <p><strong>Not yet done.</strong> The patched proxy has not been run on MongoDB 5.0 or on the local three-node set. The stale <code>hello</code> reply seen once on a long-running prototype has not been explained and did not appear in the Atlas run. The existing Go tests <code>TestRoundTripProcessError</code> and <code>TestProxyWithDynamicConfig</code> failed on the machine where this was tested, and failed identically on the unmodified upstream code, so they said nothing about the patch. Both were made robust later in this repository (see <code>NOTICE</code> in the repository root); the compatibility results below were not repeated afterwards.</p>
+  </div>
+  <p>Side effects to expect: a <code>hello</code> sent to the <code>admin</code> database, which is what drivers send, now gets the proxy’s own reply, as <code>isMaster</code> already did. <strong>Sent to any other database</strong> (for example <code>mongosh</code>’s <code>db.hello()</code> from a non-admin database) it is still forwarded, and the tool receives the real replica-set reply including <code>setName</code> and the member list. This was found on 2026-12-11 and is not fixed. The telemetry counts the locally answered handshake as a locally answered request.</p>
+  <p>Rollback: the previous build is kept on the EC2 host as <code>/opt/mongobetween/mongobetween.telemetry-v2</code>. Copy it over <code>/opt/mongobetween/mongobetween</code> and restart the service.</p>
+  <p>Operational note found during the deployment: the proxy exits at start-up when its first ping to Atlas fails, and systemd then restarts it about every 30 s. It recovered by itself once the cluster was reachable again.</p>
+</section>
+
+<section class="block" id="coverage">
+  <h2>Coverage by area</h2>
+  <p class="lede">Each bar shows the status mix of the area’s cases in one environment (same colours as above).</p>
+  {{AREATABLE}}
+</section>
+
+<section class="block" id="cases">
+  <h2>All 157 test cases</h2>
+  <p class="lede">Each case is one Go function, run once on a direct client and once on a proxy client against separate scratch databases. Open a case to see the operations it exercises, what is compared, the result in every environment, and the test code. The six squares on each row are the environments, in the order of the results table.</p>
+  <div class="filters">
+    <input id="q" type="search" placeholder="Search: ID, name, command, operator" aria-label="Search cases">
+    <select id="fa" aria-label="Filter by area"><option value="">All areas</option>{{AREAOPTIONS}}</select>
+    <select id="fs" aria-label="Filter by status in any environment"><option value="">Any status</option>{{STATUSOPTIONS}}</select>
+    <button id="expand" type="button">Expand all</button><button id="collapse" type="button">Collapse all</button>
+    <span id="shown" aria-live="polite"></span>
+  </div>
+  <div id="caselist">
+  {{CASES}}
+  </div>
+</section>
+
+<section class="block" id="method">
+  <h2>Method</h2>
+  <div class="card">
+    <ol class="steps">
+      <li>A case is a Go function that makes MongoDB calls through the official driver and returns what an application would observe.</li>
+      <li>The harness runs it twice with the same inputs: on a client connected to the server, and on a client connected to the proxy. Each side uses its own scratch database (<code>pc&lt;run&gt;_&lt;case&gt;_d</code> and <code>_p</code>), dropped before and after. The server behind both sides is the same, so any difference comes from the proxy.</li>
+      <li>Results and the final state of the database (documents, indexes, options, views) become ordered BSON trees. Values that change on every run are normalised: generated ids are numbered by first appearance, database names become <code>&lt;db&gt;</code>, and cursor ids, session ids, timestamps and transaction numbers are masked.</li>
+      <li>The trees are compared field by field, in order, and the first difference is printed with its path. A difference only in an error message is a WARN.</li>
+    </ol>
+    <h3>Checks on the harness itself</h3>
+    <ul>
+      <li><strong>Controls that must fail:</strong> two cases built to differ (one in a returned value, one only in database state) both reported FAIL.</li>
+      <li><strong>Noise floor:</strong> with the same server on both sides, 155 cases PASS and 2 SKIP, with no difference.</li>
+      <li>Two cases were unstable by themselves and were fixed in the test: a time-series collection returns fields in a varying order (its state is not compared, G07), and a secondary read was stale unless the seed waited for all nodes (I02).</li>
+    </ul>
+  </div>
+  <h3>Environments</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Environment</th><th>Server</th><th>Purpose</th></tr></thead>
+    <tbody>
+      <tr><td>Local Docker</td><td>MongoDB 5.0.31, 1-node replica set</td><td>Oldest server version we care about; transactions and change streams.</td></tr>
+      <tr><td>Local Docker</td><td>MongoDB 8.0.40, 1-node replica set</td><td>Same version as the Atlas cluster. Also used for the first test of the fix.</td></tr>
+      <tr><td>Local Docker</td><td>MongoDB 8.0.40, 3-node replica set</td><td>Secondary reads, replication, write concern <code>w:3</code>.</td></tr>
+      <tr><td>EC2, ap-south-1</td><td>Atlas, MongoDB 8.0.40, 3 nodes</td><td>The real target, through the deployed proxy. Run twice: 2026-12-10 on the build from before the fix, 2026-12-11 on the build with the fix. Scratch databases were dropped afterwards (0 left after each run).</td></tr>
+    </tbody></table></div>
+</section>
+
+<section class="block" id="limits">
+  <h2>Not covered, and why</h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Area</th><th>Reason</th></tr></thead>
+    <tbody>
+      <tr><td>Authentication and TLS between application and proxy</td><td>The proxy accepts plain connections and holds the Atlas credentials itself.</td></tr>
+      <tr><td>Sharded clusters</td><td>Atlas M10 is a replica set.</td></tr>
+      <tr><td>Client-side field level encryption, Queryable Encryption</td><td>Needs a key vault and libmongocrypt.</td></tr>
+      <tr><td>Atlas Search and Vector Search</td><td>Needs Atlas and a search index.</td></tr>
+      <tr><td><code>mapReduce</code>, <code>$where</code>, <code>$function</code>, <code>$accumulator</code></td><td>Server-side JavaScript: deprecated and often disabled.</td></tr>
+      <tr><td><code>maxTimeMS</code> expiry, TTL expiry, <code>transactionLifetimeLimitSeconds</code></td><td>Needs a long or failure-injected run.</td></tr>
+      <tr><td>Failover or a proxy restart during a cursor, transaction or change stream</td><td>Needs fault injection; belongs in a resilience test.</td></tr>
+      <tr><td>Wire compression in use</td><td>The proxy’s handshake reply does not offer it, so drivers do not use it (K01 shows the client still works).</td></tr>
+      <tr><td>Exhaust cursors and streaming <code>hello</code></td><td>Not used by current drivers against a server that answers like the proxy does.</td></tr>
+      <tr><td>Performance overhead</td><td>Measured by the simulator runs, not here.</td></tr>
+    </tbody></table></div>
+  <p>Each Atlas run also added load to the cluster: about 150,000 inserted documents, one 60 MB write and about 150 connections, all in scratch databases.</p>
+</section>
+
+<section class="block" id="reproduce">
+  <h2>Reproduce</h2>
+<pre><code># local server and proxy
+cd mongo-api-compatibility-test
+COMPAT_DIRECT_URI='mongodb://localhost:27117/?replicaSet=rs0' go run . -proxy mongodb://127.0.0.1:27116/
+
+# options: -only &lt;regexp&gt;  -skip &lt;regexp&gt;  -list  -v  -report file.json  -keep  -selftest  -catalog file.json
+
+# Atlas, from the EC2 host (reads the URI from the proxy's root-only env file; credentials never appear on a command line)
+bash ec2/compat_atlas.sh
+
+# rebuild this page
+go run . -catalog report/catalog.json &amp;&amp; python3 report/gen_report.py</code></pre>
+  <p>Files: <code>test-plan.md</code> (the plan), this folder (the suite), <code>results/*.json</code> (the raw results behind this page), <code>compatibility-report.md</code> (the same report as Markdown).</p>
+</section>
+</main>
+<footer><div class="wrap">Generated from <code>results/*.json</code>, the case catalogue and the test sources by <code>report/gen_report.py</code>.</div></footer>
+
+<script>
+(function(){
+  var root=document.documentElement;
+  try{var t=localStorage.getItem('pc-theme'); if(t) root.setAttribute('data-theme',t);}catch(e){}
+  document.getElementById('themebtn').addEventListener('click',function(){
+    var dark=root.getAttribute('data-theme')==='dark' || (!root.getAttribute('data-theme') && matchMedia('(prefers-color-scheme: dark)').matches);
+    var n=dark?'light':'dark'; root.setAttribute('data-theme',n);
+    try{localStorage.setItem('pc-theme',n);}catch(e){}
+  });
+  var q=document.getElementById('q'), fa=document.getElementById('fa'), fs=document.getElementById('fs'), shown=document.getElementById('shown');
+  var cases=[].slice.call(document.querySelectorAll('details.case')), areas=[].slice.call(document.querySelectorAll('section.area'));
+  function apply(){
+    var s=q.value.trim().toLowerCase(), a=fa.value, st=fs.value, n=0;
+    cases.forEach(function(c){
+      var ok=(!s||c.dataset.search.indexOf(s)>=0)&&(!a||c.closest('section.area').dataset.area===a)&&(!st||(' '+c.dataset.st+' ').indexOf(' '+st+' ')>=0);
+      c.classList.toggle('hidden',!ok); if(ok)n++;
+    });
+    areas.forEach(function(sec){ sec.classList.toggle('hidden',!sec.querySelector('details.case:not(.hidden)')); });
+    shown.textContent=n+' of '+cases.length+' cases shown';
+  }
+  [q,fa,fs].forEach(function(el){el.addEventListener('input',apply);});
+  document.getElementById('expand').addEventListener('click',function(){cases.forEach(function(c){if(!c.classList.contains('hidden'))c.open=true;});});
+  document.getElementById('collapse').addEventListener('click',function(){cases.forEach(function(c){c.open=false;});});
+  function openHash(){var h=location.hash; if(h.indexOf('#case-')===0){var el=document.querySelector(h); if(el){el.classList.remove('hidden'); el.open=true; el.scrollIntoView();}}}
+  window.addEventListener('hashchange',openHash); openHash(); apply();
+})();
+</script>
+</body>
+</html>

@@ -245,6 +245,10 @@ Some tests need three MongoDB servers reachable as `mongo1`, `mongo2` and `mongo
 
 A few of the upstream tests depend on timing between the test client and the proxy's own start-up. The ones that failed at random with the unmodified upstream code are fixed here (see `NOTICE`). `TestProxyWithDynamicConfig` still fails very rarely (about 1 run in 60, with upstream's code as well) with a 30 second server selection timeout; re-run it if CI reports it.
 
+### MongoDB API compatibility test
+
+[mongo-api-compatibility-test/](mongo-api-compatibility-test/) holds a suite of 157 cases that runs the same MongoDB driver calls directly against a server and through the proxy and compares answers, errors and database state, with its [report](mongo-api-compatibility-test/report/compatibility-report.md) ([HTML version](mongo-api-compatibility-test/report/compatibility-report.html)). It is a separate Go module and is not run by `make test` or CI. Result on Atlas 8.0.40: 156 cases identical, 1 documented difference (reads from secondaries are not routed). The runs were made before the rename; see its README.
+
 ## Relationship to mongobetween
 
 `mongodb-atlas-proxy` is a fork of [`coinbase/mongobetween`](https://github.com/coinbase/mongobetween), taken at commit `ea5a87ec253f0c21f2d1a285bde29f21c10e1743` (25 September 2024). The pooling, wire protocol handling, cursor and transaction pinning and the dynamic configuration come from it, and so does the idea of presenting the proxy to applications as a `mongos`. Thanks to Coinbase and the mongobetween authors.

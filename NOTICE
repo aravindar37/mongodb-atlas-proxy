@@ -56,5 +56,7 @@ saying so. Changes:
     before it starts (ping = true). Without it the test raced the proxy's own start-up and failed on a
     cold start, also with the unmodified upstream code.
   * Added tests for the new code; the other upstream tests are kept.
+  * New folder mongo-api-compatibility-test: a MongoDB API compatibility suite (a separate Go module), its
+    results and reports. It is not part of mongobetween.
 
 The Apache License, Version 2.0 applies to the whole of this repository. See LICENSE.
