@@ -303,9 +303,9 @@ func init() {
 	add(Case{ID: "K04", Area: "protocol", Name: "60 MB written and read back in 1 MB documents (messages split at the size limit)", NoSnap: true, Timeout: 180 * time.Second, Run: func(e *Env) (any, error) {
 		docs := make([]any, 60)
 		for i := range docs {
-			r := rand.New(rand.NewSource(int64(i)))
+			r := rand.New(rand.NewSource(int64(i))) // #nosec G404 -- seeded on purpose: both sides of a case must send identical bytes
 			b := make([]byte, 1<<20-200)
-			r.Read(b)
+			_, _ = r.Read(b)
 			docs[i] = D("_id", i, "p", primitive.Binary{Data: b})
 		}
 		_, ierr := e.Coll("c").InsertMany(e.Ctx, docs)
@@ -397,7 +397,7 @@ func init() {
 			wg.Add(1)
 			go func(g int) {
 				defer wg.Done()
-				rng := rand.New(rand.NewSource(int64(g)))
+				rng := rand.New(rand.NewSource(int64(g))) // #nosec G404 -- seeded on purpose: both sides of a case must send identical bytes
 				s, err := e.C.StartSession()
 				if err != nil {
 					failed.Add(25)
@@ -477,7 +477,7 @@ func init() {
 		}
 		mk := func(seed int64, n int) []byte {
 			b := make([]byte, n)
-			rand.New(rand.NewSource(seed)).Read(b)
+			_, _ = rand.New(rand.NewSource(seed)).Read(b) // #nosec G404 -- seeded on purpose: both sides of a case must send identical bytes
 			return b
 		}
 		data1, data2 := mk(1, 5<<20), mk(2, 300_000)
@@ -497,7 +497,7 @@ func init() {
 		if e3 == nil {
 			_, _ = ds.Skip(1000)
 			_, _ = io.CopyN(&part, ds, 5000)
-			ds.Close()
+			_ = ds.Close()
 		}
 		cur, e4 := bucket.Find(D(), options.GridFSFind().SetSort(D("filename", 1)))
 		files, e4 := All(e.Ctx, cur, e4)

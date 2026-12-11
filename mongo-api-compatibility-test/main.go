@@ -68,7 +68,7 @@ func main() {
 			}
 		}
 		b, _ := json.MarshalIndent(out, "", " ")
-		if err := os.WriteFile(*catalog, b, 0o644); err != nil {
+		if err := os.WriteFile(*catalog, b, 0o600); err != nil {
 			fmt.Println(err)
 			os.Exit(2)
 		}
@@ -176,7 +176,7 @@ func main() {
 	}
 	if *report != "" {
 		b, _ := json.MarshalIndent(map[string]any{"server": caps.Version, "replicaSet": caps.ReplSet, "counts": counts, "cases": outcomes}, "", " ")
-		_ = os.WriteFile(*report, b, 0o644)
+		_ = os.WriteFile(*report, b, 0o600)
 	}
 	if counts["FAIL"] > 0 || counts["ERROR"] > 0 {
 		os.Exit(1)

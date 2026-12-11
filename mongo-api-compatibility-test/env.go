@@ -269,7 +269,7 @@ func Snapshot(e *Env) (bson.D, error) {
 		if err := cur.Err(); err != nil {
 			return nil, err
 		}
-		cur.Close(e.Ctx)
+		_ = cur.Close(e.Ctx)
 		entry = append(entry, bson.E{Key: "count", Value: n})
 		if n <= 300 {
 			entry = append(entry, bson.E{Key: "docs", Value: docs})

@@ -947,7 +947,7 @@ footer{border-top:1px solid var(--line);padding:20px 0 40px;color:var(--ink3);fo
 		ok = true
 	}
 	token := cs.ResumeToken()
-	cs.Close(e.Ctx)
+	_ = cs.Close(e.Ctx)
 	_, _ = e.Coll(&quot;c&quot;).InsertMany(e.Ctx, []any{D(&quot;_id&quot;, 2, &quot;k&quot;, &quot;keep&quot;), D(&quot;_id&quot;, 3, &quot;k&quot;, &quot;skip&quot;), D(&quot;_id&quot;, 4, &quot;k&quot;, &quot;keep&quot;)})
 	cs2, err := e.Coll(&quot;c&quot;).Watch(e.Ctx, mongo.Pipeline{D(&quot;$match&quot;, D(&quot;operationType&quot;, &quot;insert&quot;, &quot;fullDocument.k&quot;, D(&quot;$in&quot;, A(&quot;keep&quot;, &quot;skip&quot;, nil))))},
 		options.ChangeStream().SetResumeAfter(token).SetMaxAwaitTime(300*time.Millisecond))
@@ -1768,9 +1768,9 @@ footer{border-top:1px solid var(--line);padding:20px 0 40px;color:var(--ink3);fo
 <details class="case" id="case-K04" data-worst="PASS" data-search="k04 60 mb written and read back in 1 mb documents (messages split at the size limit) protocol find insertmany " data-st="PASS"><summary><span class="cid">K04</span><span class="cname">60 MB written and read back in 1 MB documents (messages split at the size limit)</span><span class="dots"><span class="dot dot-PASS" title="5.0 · 1 node: PASS"><span aria-hidden="true">✓</span><span class="sr">5.0 · 1 node PASS</span></span><span class="dot dot-PASS" title="8.0 · 1 node: PASS"><span aria-hidden="true">✓</span><span class="sr">8.0 · 1 node PASS</span></span><span class="dot dot-PASS" title="8.0 · 3 nodes: PASS"><span aria-hidden="true">✓</span><span class="sr">8.0 · 3 nodes PASS</span></span><span class="dot dot-PASS" title="Atlas · before: PASS"><span aria-hidden="true">✓</span><span class="sr">Atlas · before PASS</span></span><span class="dot dot-PASS" title="8.0 · patched: PASS"><span aria-hidden="true">✓</span><span class="sr">8.0 · patched PASS</span></span><span class="dot dot-PASS" title="Atlas · fixed: PASS"><span aria-hidden="true">✓</span><span class="sr">Atlas · fixed PASS</span></span></span></summary><div class="cbody"><dl class="kv"><dt>Operations exercised</dt><dd class="chips"><span class="op api">Find</span><span class="op api">InsertMany</span></dd><dt>Needs</dt><dd>none · timeout 180 s per side</dd><dt>Compared</dt><dd>Return values and errors. The database state is <strong>not</strong> compared (the server returns this state in a varying order).</dd></dl><table class="envres"><thead><tr><th>Environment</th><th>Result</th><th title="time of the direct side / the proxy side">Direct / proxy</th><th>Detail</th></tr></thead><tbody><tr><th scope="row">5.0 · 1 node</th><td><span class="st st-PASS sm"><span aria-hidden="true">✓</span> PASS</span></td><td class="tm">566 / 527 ms</td><td class="det">—</td></tr><tr><th scope="row">8.0 · 1 node</th><td><span class="st st-PASS sm"><span aria-hidden="true">✓</span> PASS</span></td><td class="tm">553 / 502 ms</td><td class="det">—</td></tr><tr><th scope="row">8.0 · 3 nodes</th><td><span class="st st-PASS sm"><span aria-hidden="true">✓</span> PASS</span></td><td class="tm">1398 / 1372 ms</td><td class="det">—</td></tr><tr><th scope="row">Atlas · before</th><td><span class="st st-PASS sm"><span aria-hidden="true">✓</span> PASS</span></td><td class="tm">939 / 842 ms</td><td class="det">—</td></tr><tr><th scope="row">8.0 · patched</th><td><span class="st st-PASS sm"><span aria-hidden="true">✓</span> PASS</span></td><td class="tm">2047 / 3104 ms</td><td class="det">—</td></tr><tr><th scope="row">Atlas · fixed</th><td><span class="st st-PASS sm"><span aria-hidden="true">✓</span> PASS</span></td><td class="tm">893 / 819 ms</td><td class="det">—</td></tr></tbody></table><div class="srchead"><span>Test code · cases_misc.go:303</span></div><pre class="src"><code>add(Case{ID: &quot;K04&quot;, Area: &quot;protocol&quot;, Name: &quot;60 MB written and read back in 1 MB documents (messages split at the size limit)&quot;, NoSnap: true, Timeout: 180 * time.Second, Run: func(e *Env) (any, error) {
 	docs := make([]any, 60)
 	for i := range docs {
-		r := rand.New(rand.NewSource(int64(i)))
+		r := rand.New(rand.NewSource(int64(i))) // #nosec G404 -- seeded on purpose: both sides of a case must send identical bytes
 		b := make([]byte, 1&lt;&lt;20-200)
-		r.Read(b)
+		_, _ = r.Read(b)
 		docs[i] = D(&quot;_id&quot;, i, &quot;p&quot;, primitive.Binary{Data: b})
 	}
 	_, ierr := e.Coll(&quot;c&quot;).InsertMany(e.Ctx, docs)
@@ -1863,7 +1863,7 @@ footer{border-top:1px solid var(--line);padding:20px 0 40px;color:var(--ink3);fo
 		wg.Add(1)
 		go func(g int) {
 			defer wg.Done()
-			rng := rand.New(rand.NewSource(int64(g)))
+			rng := rand.New(rand.NewSource(int64(g))) // #nosec G404 -- seeded on purpose: both sides of a case must send identical bytes
 			s, err := e.C.StartSession()
 			if err != nil {
 				failed.Add(25)
@@ -1944,7 +1944,7 @@ footer{border-top:1px solid var(--line);padding:20px 0 40px;color:var(--ink3);fo
 	}
 	mk := func(seed int64, n int) []byte {
 		b := make([]byte, n)
-		rand.New(rand.NewSource(seed)).Read(b)
+		_, _ = rand.New(rand.NewSource(seed)).Read(b) // #nosec G404 -- seeded on purpose: both sides of a case must send identical bytes
 		return b
 	}
 	data1, data2 := mk(1, 5&lt;&lt;20), mk(2, 300_000)
@@ -1964,7 +1964,7 @@ footer{border-top:1px solid var(--line);padding:20px 0 40px;color:var(--ink3);fo
 	if e3 == nil {
 		_, _ = ds.Skip(1000)
 		_, _ = io.CopyN(&amp;part, ds, 5000)
-		ds.Close()
+		_ = ds.Close()
 	}
 	cur, e4 := bucket.Find(D(), options.GridFSFind().SetSort(D(&quot;filename&quot;, 1)))
 	files, e4 := All(e.Ctx, cur, e4)

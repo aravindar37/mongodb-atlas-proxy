@@ -119,7 +119,7 @@ func init() {
 			ok = true
 		}
 		token := cs.ResumeToken()
-		cs.Close(e.Ctx)
+		_ = cs.Close(e.Ctx)
 		_, _ = e.Coll("c").InsertMany(e.Ctx, []any{D("_id", 2, "k", "keep"), D("_id", 3, "k", "skip"), D("_id", 4, "k", "keep")})
 		cs2, err := e.Coll("c").Watch(e.Ctx, mongo.Pipeline{D("$match", D("operationType", "insert", "fullDocument.k", D("$in", A("keep", "skip", nil))))},
 			options.ChangeStream().SetResumeAfter(token).SetMaxAwaitTime(300*time.Millisecond))
