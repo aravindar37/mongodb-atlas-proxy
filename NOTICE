@@ -1,0 +1,51 @@
+mongodb-atlas-proxy
+Copyright 2026 the mongodb-atlas-proxy authors
+
+This product is a fork of, and is built on top of, mongobetween
+(https://github.com/coinbase/mongobetween), a MongoDB connection pooler
+developed by Coinbase and licensed under the Apache License, Version 2.0.
+
+  Upstream project:  mongobetween
+  Upstream source:   https://github.com/coinbase/mongobetween
+  Forked from:       commit ea5a87ec253f0c21f2d1a285bde29f21c10e1743 (25 September 2024)
+  Upstream licence:  Apache License, Version 2.0. The LICENSE file in this repository is the
+                     standard, unmodified text of that licence (the same text as upstream's
+                     LICENSE file, which differs only in blank lines)
+
+The copyright and attribution notices of the upstream project have been retained. In particular
+lruttl/lruttl.go and lruttl/lruttl_test.go keep their own notice, "Copyright 2013 Google Inc." and
+"Copyright 2020 Coinbase", and are not changed in any way. The upstream project has no NOTICE file.
+
+Changes made to mongobetween
+----------------------------
+In accordance with section 4(b) of the Apache License, Version 2.0, this is a statement that the
+upstream files were changed. Each Go file that was changed in substance carries a notice at the top
+saying so. Changes:
+
+  * Renamed the project to mongodb-atlas-proxy. The Go module path is now
+    github.com/aravindar37/mongodb-atlas-proxy, so import paths changed in every package, including
+    the files that are otherwise unchanged (config/config_test.go, mongo/cursor_cache.go,
+    mongo/mongo_test.go, mongo/transaction_cache.go, proxy/proxy_test.go, util/statsd_test.go).
+    The binary is mongodb-atlas-proxy, the StatsD namespace is mongodb_atlas_proxy, and
+    mongobetween.go was renamed main.go.
+  * New package telemetry: per-application operation counts, latency, errors, bytes and documents per
+    write batch, flushed in windows to the log, an NDJSON file, Prometheus text, a server-sent event
+    stream and StatsD, plus an admin HTTP listener (/healthz, /metrics, /status, /telemetry/stream).
+  * New mongo/request.go: classifies each request once (command, class, database, collection,
+    appName, documents in a write batch).
+  * proxy/connection.go, proxy/proxy.go: identify the application from the appName of the connection
+    handshake (or a database name pattern), time each request from the moment it arrives, record it in
+    telemetry.
+  * mongo/mongo.go, mongo/operations.go: collect per-request timing and server role for telemetry;
+    expose topology health.
+  * mongo/ismaster.go, mongo/command.go: the proxy answers isMaster and hello itself, reporting the
+    wire versions of the real servers instead of a fixed value, in the format of the request
+    (OP_MSG or OP_REPLY), and without topologyVersion.
+  * proxy/dynamic.go, config/config.go, main.go: telemetry and admin flags, live switching of telemetry
+    through the dynamic configuration file, telemetry start-up and shutdown.
+  * Dockerfile, Makefile, go.mod, .github/workflows/workflow.yaml: new binary name; Go 1.21 in the
+    build and CI; Go language version 1.19.
+  * Not carried over: .codeflow.yml, Coinbase's internal repository policy file.
+  * Added tests for the new code; the upstream tests are kept.
+
+The Apache License, Version 2.0 applies to the whole of this repository. See LICENSE.

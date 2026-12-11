@@ -1,7 +1,7 @@
 package util_test
 
 import (
-	"github.com/coinbase/mongobetween/util"
+	"github.com/aravindar37/mongodb-atlas-proxy/util"
 	"github.com/DataDog/datadog-go/statsd"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"

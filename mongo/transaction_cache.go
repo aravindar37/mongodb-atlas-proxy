@@ -2,7 +2,7 @@ package mongo
 
 import (
 	b64 "encoding/base64"
-	"github.com/coinbase/mongobetween/lruttl"
+	"github.com/aravindar37/mongodb-atlas-proxy/lruttl"
 	"go.mongodb.org/mongo-driver/x/mongo/driver"
 	"time"
 )

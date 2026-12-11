@@ -1,3 +1,6 @@
+// This file is derived from mongobetween (https://github.com/coinbase/mongobetween), licensed under the Apache
+// License, Version 2.0. It has been modified by the mongodb-atlas-proxy authors; see NOTICE for a summary of the changes.
+
 package config
 
 import (
@@ -5,9 +8,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/DataDog/datadog-go/statsd"
 	"go.mongodb.org/mongo-driver/event"
@@ -16,9 +22,10 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
-	"github.com/coinbase/mongobetween/mongo"
-	"github.com/coinbase/mongobetween/proxy"
-	"github.com/coinbase/mongobetween/util"
+	"github.com/aravindar37/mongodb-atlas-proxy/mongo"
+	"github.com/aravindar37/mongodb-atlas-proxy/proxy"
+	"github.com/aravindar37/mongodb-atlas-proxy/telemetry"
+	"github.com/aravindar37/mongodb-atlas-proxy/util"
 )
 
 const usernamePlaceholder = "_"
@@ -39,6 +46,26 @@ type Config struct {
 	statsdaddr string
 	logger     *zap.Logger
 	statsd     *statsd.Client
+
+	tel      telemetryConfig
+	recorder *telemetry.Recorder
+	mongos   map[string]*mongo.Mongo
+}
+
+// telemetryConfig holds the per-app telemetry and admin listener flags.
+type telemetryConfig struct {
+	enabled      bool
+	level        telemetry.Level
+	window       time.Duration
+	ndjson       string
+	logSink      bool
+	slowMs       int
+	sample       float64
+	adminAddr    string
+	adminToken   string
+	dbPattern    *regexp.Regexp
+	dbTemplate   string
+	statsdAppTag bool
 }
 
 type client struct {
@@ -91,14 +118,107 @@ func (c *Config) Proxies(log *zap.Logger) (proxies []*proxy.Proxy, err error) {
 		return mongos[address]
 	}
 
+	c.mongos = mongos
+
+	rec, err := c.newRecorder(log)
+	if err != nil {
+		return nil, err
+	}
+	c.recorder = rec
+	var tel *proxy.Telemetry
+	if rec != nil {
+		tel = &proxy.Telemetry{Rec: rec, DBPattern: c.tel.dbPattern, DBTemplate: c.tel.dbTemplate, StatsdAppTag: c.tel.statsdAppTag}
+		// the dynamic config can switch telemetry on and off and change its level while running
+		apply := func(dc proxy.DynamicClusters) {
+			if dc.Telemetry == nil {
+				return
+			}
+			if dc.Telemetry.Level != "" {
+				if l, err := telemetry.ParseLevel(dc.Telemetry.Level); err == nil {
+					rec.SetLevel(l)
+				} else {
+					log.Warn("Ignoring dynamic telemetry level", zap.Error(err))
+				}
+			}
+			if dc.Telemetry.Enabled != nil && *dc.Telemetry.Enabled != rec.Enabled() {
+				rec.SetEnabled(*dc.Telemetry.Enabled)
+				log.Info("Telemetry switched by dynamic config", zap.Bool("enabled", *dc.Telemetry.Enabled))
+			}
+		}
+		d.OnUpdate(apply)
+		if cur, ok := d.Config(); ok {
+			apply(cur)
+		}
+	}
+
 	for _, client := range c.clients {
 		p, err := proxy.NewProxy(log, c.statsd, client.label, c.network, client.address, c.unlink, mongoLookup, d)
 		if err != nil {
 			return nil, err
 		}
+		p.SetTelemetry(tel)
 		proxies = append(proxies, p)
 	}
 	return
+}
+
+// newRecorder builds the telemetry recorder from the flags. It returns nil when neither telemetry nor the admin
+// listener was asked for.
+func (c *Config) newRecorder(log *zap.Logger) (*telemetry.Recorder, error) {
+	t := c.tel
+	if !t.enabled && t.adminAddr == "" {
+		return nil, nil
+	}
+	rec := telemetry.New(log, telemetry.Options{Enabled: t.enabled, Level: t.level, Window: t.window, SlowMs: t.slowMs, SampleRate: t.sample})
+	if t.logSink {
+		rec.AddSink(telemetry.NewLogSink(log))
+	}
+	if t.ndjson != "" {
+		s, err := telemetry.NewNDJSONSink(t.ndjson, 100)
+		if err != nil {
+			return nil, fmt.Errorf("telemetry ndjson: %w", err)
+		}
+		rec.AddSink(s)
+	}
+	return rec, nil
+}
+
+// StartTelemetry starts the telemetry flusher and the admin listener (if configured). The returned function stops them.
+func (c *Config) StartTelemetry(log *zap.Logger) (stop func(), err error) {
+	if c.recorder == nil {
+		return func() {}, nil
+	}
+	c.recorder.Start()
+	log.Info("Telemetry", zap.Bool("enabled", c.tel.enabled), zap.String("level", c.tel.level.String()), zap.Duration("window", c.tel.window))
+
+	var srv *http.Server
+	if c.tel.adminAddr != "" {
+		l, err := net.Listen("tcp", c.tel.adminAddr)
+		if err != nil {
+			return nil, fmt.Errorf("admin listener: %w", err)
+		}
+		healthy := func() bool {
+			for _, m := range c.mongos {
+				if !m.Healthy() {
+					return false
+				}
+			}
+			return true
+		}
+		srv = &http.Server{Handler: c.recorder.AdminHandler(c.tel.adminToken, healthy), ReadHeaderTimeout: 10 * time.Second}
+		go func() {
+			if err := srv.Serve(l); err != nil && err != http.ErrServerClosed {
+				log.Error("Admin listener", zap.Error(err))
+			}
+		}()
+		log.Info("Admin listener", zap.String("address", c.tel.adminAddr))
+	}
+	return func() {
+		if srv != nil {
+			_ = srv.Close()
+		}
+		c.recorder.Close()
+	}, nil
 }
 
 func validNetwork(network string) bool {
@@ -118,6 +238,11 @@ func parseFlags() (*Config, error) {
 
 	var unlink, ping, pretty, enableSdamMetrics, enableSdamLogging bool
 	var network, username, password, stats, loglevel, dynamic string
+	var telEnabled, telNoLog, statsdAppTag bool
+	var telLevel, telNDJSON, adminAddr, adminToken, dbPattern, dbTemplate string
+	var telWindow time.Duration
+	var telSlowMs int
+	var telSample float64
 	flag.StringVar(&network, "network", "tcp4", "One of: tcp, tcp4, tcp6, unix or unixpacket")
 	flag.StringVar(&username, "username", "", "MongoDB username")
 	flag.StringVar(&password, "password", "", "MongoDB password")
@@ -129,6 +254,18 @@ func parseFlags() (*Config, error) {
 	flag.StringVar(&dynamic, "dynamic", "", "File or URL to query for dynamic configuration")
 	flag.BoolVar(&enableSdamMetrics, "enable-sdam-metrics", false, "Enable SDAM(Server Discovery And Monitoring) metrics")
 	flag.BoolVar(&enableSdamLogging, "enable-sdam-logging", false, "Enable SDAM(Server Discovery And Monitoring) logging")
+	flag.BoolVar(&telEnabled, "telemetry", false, "Collect per-app operation counts and latency (appName from the client handshake)")
+	flag.StringVar(&telLevel, "telemetry-level", "latency", "One of: counts, latency, requests (requests also records errors, slow requests and a sample)")
+	flag.DurationVar(&telWindow, "telemetry-window", 10*time.Second, "How often per-app telemetry records are written")
+	flag.StringVar(&telNDJSON, "telemetry-ndjson", "", "Write telemetry records as NDJSON to this file ('-' for stdout)")
+	flag.BoolVar(&telNoLog, "telemetry-no-log", false, "Do not write telemetry records to the log")
+	flag.IntVar(&telSlowMs, "telemetry-slow-ms", 100, "With level requests: always record requests slower than this many milliseconds")
+	flag.Float64Var(&telSample, "telemetry-sample", 0.01, "With level requests: share of the other requests that are recorded")
+	flag.StringVar(&adminAddr, "admin", "", "Address of the admin HTTP listener: /healthz /metrics /status /telemetry/stream (e.g. 127.0.0.1:9100)")
+	flag.StringVar(&adminToken, "admin-token", "", "Bearer token required by the admin listener (except /healthz)")
+	flag.StringVar(&dbPattern, "app-db-pattern", "", "Regexp that maps a database name to an app when the client sent no appName (e.g. '^app_(\\d+)$')")
+	flag.StringVar(&dbTemplate, "app-db-template", "app-$1", "Template for the app name built from -app-db-pattern")
+	flag.BoolVar(&statsdAppTag, "statsd-app-tag", false, "Add an app:<name> tag to the StatsD metrics")
 
 	flag.Parse()
 
@@ -138,6 +275,11 @@ func parseFlags() (*Config, error) {
 	stats = expandEnv(stats)
 	loglevel = expandEnv(loglevel)
 	dynamic = expandEnv(dynamic)
+	telLevel = expandEnv(telLevel)
+	telNDJSON = expandEnv(telNDJSON)
+	adminAddr = expandEnv(adminAddr)
+	adminToken = expandEnv(adminToken)
+	dbPattern = expandEnv(dbPattern)
 
 	level := zap.InfoLevel
 	if loglevel != "" {
@@ -149,6 +291,18 @@ func parseFlags() (*Config, error) {
 
 	if !validNetwork(network) {
 		return nil, fmt.Errorf("invalid network: %s", network)
+	}
+
+	tel := telemetryConfig{enabled: telEnabled, window: telWindow, ndjson: telNDJSON, logSink: !telNoLog, slowMs: telSlowMs, sample: telSample,
+		adminAddr: adminAddr, adminToken: adminToken, dbTemplate: dbTemplate, statsdAppTag: statsdAppTag}
+	var err error
+	if tel.level, err = telemetry.ParseLevel(telLevel); err != nil {
+		return nil, err
+	}
+	if dbPattern != "" {
+		if tel.dbPattern, err = regexp.Compile(dbPattern); err != nil {
+			return nil, fmt.Errorf("invalid -app-db-pattern: %v", err)
+		}
 	}
 
 	addressMap := make(map[string]string)
@@ -204,6 +358,7 @@ func parseFlags() (*Config, error) {
 		dynamic:    dynamic,
 		logger:     loggerClient,
 		statsd:     statsdClient,
+		tel:        tel,
 	}, nil
 }
 
@@ -278,7 +433,7 @@ func uriWorkaround(uri, username string) string {
 }
 
 func newStatsdClient(statsAddress string) (*statsd.Client, error) {
-	return statsd.New(statsAddress, statsd.WithNamespace("mongobetween"))
+	return statsd.New(statsAddress, statsd.WithNamespace("mongodb_atlas_proxy"))
 }
 
 func newLogger(level zapcore.Level, pretty bool) *zap.Logger {

@@ -32,7 +32,7 @@ func TestParseFlags(t *testing.T) {
 	oldArgs := os.Args
 	defer func() { os.Args = oldArgs }()
 	os.Args = []string{
-		"mongobetween",
+		"mongodb-atlas-proxy",
 		"-pretty",
 		"-statsd", "statsd:1234",
 		"-loglevel", "debug",
@@ -96,7 +96,7 @@ func TestEnvExpansion(t *testing.T) {
 	oldArgs := os.Args
 	defer func() { os.Args = oldArgs }()
 	os.Args = []string{
-		"mongobetween",
+		"mongodb-atlas-proxy",
 		"-password", "before_${TEST_ENV}_after",
 		"/tmp/mongo1.sock=mongodb://localhost:27127/database?maxpoolsize=5&label=cluster1",
 	}
@@ -112,7 +112,7 @@ func TestInvalidLogLevel(t *testing.T) {
 	oldArgs := os.Args
 	defer func() { os.Args = oldArgs }()
 	os.Args = []string{
-		"mongobetween",
+		"mongodb-atlas-proxy",
 		"-loglevel", "wrong",
 		"/tmp/mongo1.sock=mongodb://localhost:27127/database?maxpoolsize=5&label=cluster1",
 	}
@@ -126,7 +126,7 @@ func TestInvalidNetwork(t *testing.T) {
 	oldArgs := os.Args
 	defer func() { os.Args = oldArgs }()
 	os.Args = []string{
-		"mongobetween",
+		"mongodb-atlas-proxy",
 		"-network", "wrong",
 		"/tmp/mongo1.sock=mongodb://localhost:27127/database?maxpoolsize=5&label=cluster1",
 	}
@@ -140,7 +140,7 @@ func TestAddressCollision(t *testing.T) {
 	oldArgs := os.Args
 	defer func() { os.Args = oldArgs }()
 	os.Args = []string{
-		"mongobetween",
+		"mongodb-atlas-proxy",
 		"/tmp/mongo1.sock=mongodb://localhost:27127/database?maxpoolsize=5&label=cluster1",
 		"/tmp/mongo1.sock=mongodb://localhost:27128/database?maxpoolsize=10&label=cluster2",
 	}
@@ -154,7 +154,7 @@ func TestMissingAddresses(t *testing.T) {
 	oldArgs := os.Args
 	defer func() { os.Args = oldArgs }()
 	os.Args = []string{
-		"mongobetween",
+		"mongodb-atlas-proxy",
 	}
 
 	resetFlags()

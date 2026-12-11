@@ -1,3 +1,6 @@
+// This file is derived from mongobetween (https://github.com/coinbase/mongobetween), licensed under the Apache
+// License, Version 2.0. It has been modified by the mongodb-atlas-proxy authors; see NOTICE for a summary of the changes.
+
 package proxy
 
 import (
@@ -12,8 +15,8 @@ import (
 	"github.com/DataDog/datadog-go/statsd"
 	"go.uber.org/zap"
 
-	"github.com/coinbase/mongobetween/mongo"
-	"github.com/coinbase/mongobetween/util"
+	"github.com/aravindar37/mongodb-atlas-proxy/mongo"
+	"github.com/aravindar37/mongodb-atlas-proxy/util"
 )
 
 const restartSleep = 1 * time.Second
@@ -27,9 +30,12 @@ type Proxy struct {
 	network string
 	address string
 	unlink  bool
+	label   string
 
 	mongoLookup MongoLookup
 	dynamic     *Dynamic
+
+	tel *Telemetry
 
 	quit chan interface{}
 	kill chan interface{}
@@ -52,6 +58,7 @@ func NewProxy(log *zap.Logger, sd *statsd.Client, label, network, address string
 		network: network,
 		address: address,
 		unlink:  unlink,
+		label:   label,
 
 		mongoLookup: mongoLookup,
 		dynamic:     dynamic,
@@ -59,6 +66,11 @@ func NewProxy(log *zap.Logger, sd *statsd.Client, label, network, address string
 		quit: make(chan interface{}),
 		kill: make(chan interface{}),
 	}, nil
+}
+
+// SetTelemetry turns on per-app telemetry for this proxy. Call before Run.
+func (p *Proxy) SetTelemetry(t *Telemetry) {
+	p.tel = t
 }
 
 func (p *Proxy) Run() error {
@@ -162,7 +174,7 @@ func (p *Proxy) accept(l net.Listener) {
 		opened("connection_opened", []string{})
 		go func() {
 			log.Info("Accept")
-			handleConnection(log, p.statsd, p.address, c, p.mongoLookup, p.dynamic, p.kill)
+			handleConnection(log, p.statsd, p.address, c, p.mongoLookup, p.dynamic, p.kill, p.tel, p.label)
 
 			_ = c.Close()
 			log.Info("Close")

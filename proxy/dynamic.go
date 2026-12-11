@@ -1,3 +1,6 @@
+// This file is derived from mongobetween (https://github.com/coinbase/mongobetween), licensed under the Apache
+// License, Version 2.0. It has been modified by the mongodb-atlas-proxy authors; see NOTICE for a summary of the changes.
+
 package proxy
 
 import (
@@ -14,12 +17,21 @@ import (
 )
 
 type Dynamic struct {
-	config *DynamicClusters
-	mutex  sync.RWMutex
+	config   *DynamicClusters
+	mutex    sync.RWMutex
+	onUpdate func(DynamicClusters)
 }
 
 type DynamicClusters struct {
 	Clusters map[string]DynamicCluster
+
+	// Telemetry switches per-app telemetry on or off and changes its level while the proxy is running.
+	Telemetry *DynamicTelemetry `json:",omitempty"`
+}
+
+type DynamicTelemetry struct {
+	Enabled *bool
+	Level   string // counts, latency or requests
 }
 
 type DynamicCluster struct {
@@ -34,6 +46,23 @@ func NewDynamic(url string, log *zap.Logger) (*Dynamic, error) {
 		return nil, err
 	}
 	return &d, nil
+}
+
+// OnUpdate registers a function that is called with the configuration every time it is polled successfully.
+func (d *Dynamic) OnUpdate(f func(DynamicClusters)) {
+	d.mutex.Lock()
+	d.onUpdate = f
+	d.mutex.Unlock()
+}
+
+// Config returns the last configuration that was loaded, if any.
+func (d *Dynamic) Config() (DynamicClusters, bool) {
+	d.mutex.RLock()
+	defer d.mutex.RUnlock()
+	if d.config == nil {
+		return DynamicClusters{}, false
+	}
+	return *d.config, true
 }
 
 func (d *Dynamic) ForAddress(address string) DynamicCluster {
@@ -115,8 +144,6 @@ func (d *Dynamic) poll(url string, log *zap.Logger) error {
 	}
 
 	d.mutex.Lock()
-	defer d.mutex.Unlock()
-
 	newConfig, _ := json.Marshal(config)
 	if d.config == nil {
 		log.Info("Loaded dynamic config", zap.String("config", string(newConfig)))
@@ -128,5 +155,11 @@ func (d *Dynamic) poll(url string, log *zap.Logger) error {
 	}
 
 	d.config = &config
+	onUpdate := d.onUpdate
+	d.mutex.Unlock()
+
+	if onUpdate != nil {
+		onUpdate(config)
+	}
 	return nil
 }

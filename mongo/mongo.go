@@ -1,3 +1,6 @@
+// This file is derived from mongobetween (https://github.com/coinbase/mongobetween), licensed under the Apache
+// License, Version 2.0. It has been modified by the mongodb-atlas-proxy authors; see NOTICE for a summary of the changes.
+
 package mongo
 
 import (
@@ -91,6 +94,28 @@ func (m *Mongo) Description() description.Topology {
 	return m.topology.Description()
 }
 
+// serverRole names the role of the server at addr in the current topology, for telemetry.
+func (m *Mongo) serverRole(addr address.Address) string {
+	for _, s := range m.topology.Description().Servers {
+		if s.Addr == addr {
+			switch s.Kind {
+			case description.RSPrimary, description.Standalone, description.Mongos:
+				return "primary"
+			case description.RSSecondary:
+				return "secondary"
+			}
+			return "other"
+		}
+	}
+	return "other"
+}
+
+// Healthy reports whether the topology can serve requests (a primary, a standalone or a mongos is known).
+func (m *Mongo) Healthy() bool {
+	k := m.topology.Description().Kind
+	return k != description.ReplicaSetNoPrimary && k != description.Unknown
+}
+
 func (m *Mongo) cacheGauge(name string, count float64) {
 	_ = m.statsd.Gauge(name, count, []string{}, 1)
 }
@@ -127,6 +152,19 @@ func (m *Mongo) Close() {
 func (m *Mongo) RoundTrip(msg *Message, tags []string) (_ *Message, err error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+
+	rtStart := time.Now()
+	defer func() {
+		if msg.Meta.Wait == 0 {
+			msg.Meta.Wait = time.Since(rtStart) // failed before a connection was checked out
+		}
+		if err != nil {
+			msg.Meta.Failed = true
+			if msg.Meta.ErrCode == 0 {
+				msg.Meta.ErrCode = -1 // transport or client side failure
+			}
+		}
+	}()
 
 	var addr address.Address
 	defer func() {
@@ -165,6 +203,9 @@ func (m *Mongo) RoundTrip(msg *Message, tags []string) (_ *Message, err error) {
 	}
 
 	addr = conn.Address()
+	msg.Meta.Wait = time.Since(rtStart)
+	msg.Meta.Address = addr.String()
+	msg.Meta.Role = m.serverRole(addr)
 	tags = append(
 		tags,
 		fmt.Sprintf("address:%s", conn.Address().String()),
@@ -184,7 +225,9 @@ func (m *Mongo) RoundTrip(msg *Message, tags []string) (_ *Message, err error) {
 	}
 
 	unacknowledged := msg.Op.Unacknowledged()
+	upstreamStart := time.Now()
 	wm, err := m.roundTrip(conn, msg.Wm, unacknowledged, tags)
+	msg.Meta.Upstream = time.Since(upstreamStart)
 	if err != nil {
 		m.processError(err, ep, addr, conn)
 		return nil, err
@@ -203,6 +246,8 @@ func (m *Mongo) RoundTrip(msg *Message, tags []string) (_ *Message, err error) {
 	if opErr != nil {
 		// process the error, but don't return it as we still want to forward the response to the client
 		m.processError(opErr, ep, addr, conn)
+		msg.Meta.Failed = true
+		msg.Meta.ErrCode = errorCode(opErr)
 	}
 
 	if responseCursorID, ok := op.CursorID(); ok {

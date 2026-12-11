@@ -1,3 +1,6 @@
+// This file is derived from mongobetween (https://github.com/coinbase/mongobetween), licensed under the Apache
+// License, Version 2.0. It has been modified by the mongodb-atlas-proxy authors; see NOTICE for a summary of the changes.
+
 package mongo
 
 import (
@@ -17,7 +20,7 @@ func NewOpMsg(single bsoncore.Document, sequence []bsoncore.Document) *Message {
 		},
 	}
 	wm := op.Encode(0)
-	return &Message{wm, &op}
+	return &Message{Wm: wm, Op: &op}
 }
 
 func ExtractSingleOpMsg(t *testing.T, msg *Message) bsoncore.Document {

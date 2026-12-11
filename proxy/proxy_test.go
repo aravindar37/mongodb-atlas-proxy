@@ -16,7 +16,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/writeconcern"
 	"go.uber.org/zap"
 
-	mongob "github.com/coinbase/mongobetween/mongo"
+	mdbap "github.com/aravindar37/mongodb-atlas-proxy/mongo"
 )
 
 var (
@@ -256,8 +256,8 @@ func setupProxies(t *testing.T, d *Dynamic, startPort int, count int) []*Proxy {
 	sd, err := statsd.New("localhost:8125")
 	assert.Nil(t, err)
 
-	upstreams := make(map[string]*mongob.Mongo)
-	lookup := func(address string) *mongob.Mongo {
+	upstreams := make(map[string]*mdbap.Mongo)
+	lookup := func(address string) *mdbap.Mongo {
 		return upstreams[address]
 	}
 
@@ -271,7 +271,7 @@ func setupProxies(t *testing.T, d *Dynamic, startPort int, count int) []*Proxy {
 
 		address := fmt.Sprintf(":%d", port)
 
-		upstream, err := mongob.Connect(zap.L(), sd, options.Client().ApplyURI(uri), false)
+		upstream, err := mdbap.Connect(zap.L(), sd, options.Client().ApplyURI(uri), false)
 		assert.Nil(t, err)
 		upstreams[address] = upstream
 

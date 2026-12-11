@@ -1,3 +1,6 @@
+// This file is derived from mongobetween (https://github.com/coinbase/mongobetween), licensed under the Apache
+// License, Version 2.0. It has been modified by the mongodb-atlas-proxy authors; see NOTICE for a summary of the changes.
+
 package mongo
 
 import (
@@ -14,6 +17,9 @@ import (
 type Message struct {
 	Wm []byte
 	Op Operation
+
+	// Meta is filled in on a request message by Mongo.RoundTrip, for telemetry.
+	Meta RoundTripMeta
 }
 
 type TransactionDetails struct {

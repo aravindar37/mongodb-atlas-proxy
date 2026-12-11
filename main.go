@@ -1,3 +1,6 @@
+// This file is derived from mongobetween (https://github.com/coinbase/mongobetween), licensed under the Apache
+// License, Version 2.0. It has been modified by the mongodb-atlas-proxy authors; see NOTICE for a summary of the changes.
+
 package main
 
 import (
@@ -10,7 +13,7 @@ import (
 
 	"go.uber.org/zap"
 
-	"github.com/coinbase/mongobetween/config"
+	"github.com/aravindar37/mongodb-atlas-proxy/config"
 )
 
 func main() {
@@ -26,9 +29,15 @@ func run(config *config.Config) {
 		log.Fatal("Startup error", zap.Error(err))
 	}
 
+	stopTelemetry, err := config.StartTelemetry(log)
+	if err != nil {
+		log.Fatal("Startup error", zap.Error(err))
+	}
+
 	var wg sync.WaitGroup
 	defer func() {
 		wg.Wait()
+		stopTelemetry() // writes the last telemetry window
 	}()
 
 	for _, p := range proxies {

@@ -1,7 +1,7 @@
 .PHONY: build docker test lint
 
 build:
-	go build -o bin/mongobetween .
+	go build -o bin/mongodb-atlas-proxy .
 
 docker:
 	docker-compose up

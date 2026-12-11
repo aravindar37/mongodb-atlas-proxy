@@ -1,3 +1,6 @@
+// This file is derived from mongobetween (https://github.com/coinbase/mongobetween), licensed under the Apache
+// License, Version 2.0. It has been modified by the mongodb-atlas-proxy authors; see NOTICE for a summary of the changes.
+
 package mongo
 
 import (
@@ -78,7 +81,8 @@ func CommandAndCollection(msg bsoncore.Document) (Command, string) {
 func IsIsMasterDoc(doc bsoncore.Document) bool {
 	isMaster := doc.Lookup(string(IsMaster))
 	ismaster := doc.Lookup(string(Ismaster))
-	return IsIsMasterValueTruthy(isMaster) || IsIsMasterValueTruthy(ismaster)
+	hello := doc.Lookup("hello")
+	return IsIsMasterValueTruthy(isMaster) || IsIsMasterValueTruthy(ismaster) || IsIsMasterValueTruthy(hello)
 }
 
 func IsIsMasterValueTruthy(val bsoncore.Value) bool {
