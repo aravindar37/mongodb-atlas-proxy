@@ -25,7 +25,7 @@ saying so. Changes:
   * Renamed the project to mongodb-atlas-proxy. The Go module path is now
     github.com/aravindar37/mongodb-atlas-proxy, so import paths changed in every package, including
     the files that are otherwise unchanged (config/config_test.go, mongo/cursor_cache.go,
-    mongo/mongo_test.go, mongo/transaction_cache.go, proxy/proxy_test.go, util/statsd_test.go).
+    mongo/transaction_cache.go, util/statsd_test.go).
     The binary is mongodb-atlas-proxy, the StatsD namespace is mongodb_atlas_proxy, and
     mongobetween.go was renamed main.go.
   * New package telemetry: per-application operation counts, latency, errors, bytes and documents per
@@ -46,6 +46,15 @@ saying so. Changes:
   * Dockerfile, Makefile, go.mod, .github/workflows/workflow.yaml: new binary name; Go 1.21 in the
     build and CI; Go language version 1.19.
   * Not carried over: .codeflow.yml, Coinbase's internal repository policy file.
-  * Added tests for the new code; the upstream tests are kept.
+  * Replaced the deprecated io/ioutil package with io and os in proxy/dynamic.go, proxy/dynamic_test.go
+    and proxy/proxy_test.go.
+  * proxy/proxy_test.go: the test client sets retryWrites=false. Whether the proxy answers the handshake as
+    a standalone or as a shard router depends on whether it has already discovered its upstream server,
+    and a standalone does not support retryable writes, so these tests failed at random (about 1 run
+    in 10) with the unmodified upstream code.
+  * mongo/mongo_test.go: TestRoundTripProcessError now waits for the upstream server to be discovered
+    before it starts (ping = true). Without it the test raced the proxy's own start-up and failed on a
+    cold start, also with the unmodified upstream code.
+  * Added tests for the new code; the other upstream tests are kept.
 
 The Apache License, Version 2.0 applies to the whole of this repository. See LICENSE.

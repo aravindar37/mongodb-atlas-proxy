@@ -1,3 +1,6 @@
+// This file is derived from mongobetween (https://github.com/coinbase/mongobetween), licensed under the Apache
+// License, Version 2.0. It has been modified by the mongodb-atlas-proxy authors; see NOTICE for a summary of the changes.
+
 package mongo_test
 
 import (
@@ -75,7 +78,9 @@ func TestRoundTripProcessError(t *testing.T) {
 	sd, err := statsd.New("localhost:8125")
 	assert.Nil(t, err)
 
-	upstream, err := mongo.Connect(zap.L(), sd, options.Client().ApplyURI(uri), false)
+	// ping = true: wait until the upstream server is discovered, so that the proxy answers the handshake as a standalone
+	// (without it this test raced the proxy's own start-up and failed on a cold start).
+	upstream, err := mongo.Connect(zap.L(), sd, options.Client().ApplyURI(uri), true)
 	assert.Nil(t, err)
 	lookup := func(address string) *mongo.Mongo {
 		return upstream

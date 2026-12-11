@@ -1,9 +1,11 @@
+// This file is derived from mongobetween (https://github.com/coinbase/mongobetween), licensed under the Apache
+// License, Version 2.0. It has been modified by the mongodb-atlas-proxy authors; see NOTICE for a summary of the changes.
+
 package proxy
 
 import (
 	"context"
 	"fmt"
-	"io/ioutil"
 	"os"
 	"testing"
 	"time"
@@ -150,7 +152,7 @@ func TestProxyWithDynamicConfig(t *testing.T) {
 		}
 	  }
 	}`, proxyPort, proxyPort+1, proxyPort+2, proxyPort+2)
-	f, err := ioutil.TempFile("", "*.json")
+	f, err := os.CreateTemp("", "*.json")
 	assert.Nil(t, err)
 	defer func() {
 		_ = os.Remove(f.Name())
@@ -289,7 +291,9 @@ func setupClient(t *testing.T, host string, port int, clientOpts ...*options.Cli
 
 	// Base options should only use ApplyURI. The full set should have the user-supplied options after uriOpts so they
 	// will win out in the case of conflicts.
-	proxyURI := fmt.Sprintf("mongodb://%s:%d/test", host, port)
+	// retryWrites=false: whether the proxy answers the handshake as a standalone or as a shard router depends on whether
+	// it has already discovered its upstream server, and a standalone does not support retryable writes.
+	proxyURI := fmt.Sprintf("mongodb://%s:%d/test?retryWrites=false", host, port)
 	uriOpts := options.Client().ApplyURI(proxyURI)
 	allClientOpts := append([]*options.ClientOptions{uriOpts}, clientOpts...)
 

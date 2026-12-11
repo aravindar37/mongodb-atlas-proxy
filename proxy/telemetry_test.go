@@ -6,6 +6,7 @@ package proxy
 import (
 	"bytes"
 	"fmt"
+	"net"
 	"os"
 	"regexp"
 	"testing"
@@ -22,7 +23,31 @@ import (
 	"github.com/aravindar37/mongodb-atlas-proxy/telemetry"
 )
 
-const telemetryProxyPort = 27040
+// freePort asks the operating system for a TCP port that is free right now, so that tests do not depend on fixed ports
+// or on the previous test's listener having been released.
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	assert.Nil(t, err)
+	port := l.Addr().(*net.TCPAddr).Port
+	assert.Nil(t, l.Close())
+	return port
+}
+
+// waitListening returns once something accepts connections on the port.
+func waitListening(t *testing.T, port int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		c, err := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", port), 200*time.Millisecond)
+		if err == nil {
+			_ = c.Close()
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("nothing is listening on port %d", port)
+}
 
 // upstreamURI is the MongoDB server these tests run against: a local one, or mongo1 when CI sets up the service containers.
 func upstreamURI() string {
@@ -41,6 +66,27 @@ type statusApp struct {
 	Conns    int64            `json:"conns"`
 }
 
+// settle waits until the apps' request counts stop changing. A request is recorded just after its reply is written, so a
+// test that reads the status the moment the client has its reply can be a few microseconds early.
+func settle(rec *telemetry.Recorder, apps ...string) {
+	total := func() (n int64) {
+		for _, a := range apps {
+			st, _ := appStatus(rec, a)
+			n += st.Requests
+		}
+		return n
+	}
+	last, stable := total(), 0
+	for i := 0; i < 200 && stable < 3; i++ {
+		time.Sleep(10 * time.Millisecond)
+		if n := total(); n == last {
+			stable++
+		} else {
+			last, stable = n, 0
+		}
+	}
+}
+
 func appStatus(rec *telemetry.Recorder, name string) (statusApp, bool) {
 	for _, a := range rec.Status()["apps"].([]map[string]any) {
 		if a["app"] == name {
@@ -52,7 +98,8 @@ func appStatus(rec *telemetry.Recorder, name string) (statusApp, bool) {
 	return statusApp{}, false
 }
 
-func startTelemetryProxy(t *testing.T, rec *telemetry.Recorder) {
+// startTelemetryProxy starts a proxy in front of the test MongoDB and returns the port it listens on.
+func startTelemetryProxy(t *testing.T, rec *telemetry.Recorder) int {
 	t.Helper()
 	sd, err := statsd.New("localhost:8125")
 	assert.Nil(t, err)
@@ -62,25 +109,27 @@ func startTelemetryProxy(t *testing.T, rec *telemetry.Recorder) {
 	d, err := NewDynamic("", zap.L())
 	assert.Nil(t, err)
 
-	address := fmt.Sprintf(":%d", telemetryProxyPort)
+	port := freePort(t)
+	address := fmt.Sprintf(":%d", port)
 	p, err := NewProxy(zap.L(), sd, "test-cluster", "tcp4", address, false, lookup, d)
 	assert.Nil(t, err)
 	p.SetTelemetry(&Telemetry{Rec: rec, DBPattern: regexp.MustCompile(`^app_(\d+)$`), DBTemplate: "app-$1"})
 	go func() { _ = p.Run() }()
 	t.Cleanup(func() { p.Shutdown() })
-	time.Sleep(200 * time.Millisecond)
+	waitListening(t, port)
+	return port
 }
 
 func TestTelemetryThroughProxy(t *testing.T) {
 	rec := telemetry.New(zap.NewNop(), telemetry.Options{Enabled: true, Level: telemetry.LevelLatency, Window: time.Hour})
-	startTelemetryProxy(t, rec)
+	port := startTelemetryProxy(t, rec)
 
-	uri := fmt.Sprintf("mongodb://localhost:%d/test", telemetryProxyPort)
+	uri := fmt.Sprintf("mongodb://localhost:%d/test", port)
 
 	// app one identifies itself with appName
 	one, err := mongoConnect(uri, options.Client().SetAppName("app-alpha"))
 	assert.Nil(t, err)
-	defer one.Disconnect(ctx)
+	defer func() { _ = one.Disconnect(ctx) }()
 	col := one.Database("tel_a").Collection("things")
 	_, _ = col.DeleteMany(ctx, bson.D{{}})
 	for i := 0; i < 5; i++ {
@@ -107,12 +156,13 @@ func TestTelemetryThroughProxy(t *testing.T) {
 	// app two sends no appName: it is recognised by its database name
 	two, err := mongoConnect(uri)
 	assert.Nil(t, err)
-	defer two.Disconnect(ctx)
+	defer func() { _ = two.Disconnect(ctx) }()
 	_, err = two.Database("app_0042").Collection("c").InsertOne(ctx, bson.D{{Key: "a", Value: 1}})
 	assert.Nil(t, err)
 	_, err = two.Database("app_0042").Collection("c").DeleteMany(ctx, bson.D{{}})
 	assert.Nil(t, err)
 
+	settle(rec, "app-alpha", "app-0042")
 	alpha, ok := appStatus(rec, "app-alpha")
 	assert.True(t, ok, "app-alpha is recorded")
 	assert.GreaterOrEqual(t, alpha.Ops["insert"], int64(7))
@@ -140,27 +190,30 @@ func TestTelemetryThroughProxy(t *testing.T) {
 	assert.Contains(t, out, `atlasproxy_app_errors_total{cluster="test-cluster",app="app-alpha",code="11000"} 1`)
 
 	// switching telemetry off stops the counting
+	settle(rec, "app-alpha")
 	before, _ := appStatus(rec, "app-alpha")
 	rec.SetEnabled(false)
 	_, err = col.InsertOne(ctx, bson.D{{Key: "n", Value: 99}})
 	assert.Nil(t, err)
+	settle(rec, "app-alpha")
 	after, _ := appStatus(rec, "app-alpha")
 	assert.Equal(t, before.Requests, after.Requests)
 	rec.SetEnabled(true)
 	_, err = col.DeleteMany(ctx, bson.D{{}})
 	assert.Nil(t, err)
+	settle(rec, "app-alpha")
 	final, _ := appStatus(rec, "app-alpha")
 	assert.Greater(t, final.Requests, after.Requests)
 }
 
 func TestWriteBatchesAndCursorsThroughProxy(t *testing.T) {
 	rec := telemetry.New(zap.NewNop(), telemetry.Options{Enabled: true, Level: telemetry.LevelLatency, Window: time.Hour})
-	startTelemetryProxy(t, rec)
-	uri := fmt.Sprintf("mongodb://localhost:%d/test", telemetryProxyPort)
+	port := startTelemetryProxy(t, rec)
+	uri := fmt.Sprintf("mongodb://localhost:%d/test", port)
 
 	c, err := mongoConnect(uri, options.Client().SetAppName("app-batch"))
 	assert.Nil(t, err)
-	defer c.Disconnect(ctx)
+	defer func() { _ = c.Disconnect(ctx) }()
 	col := c.Database("tel_batch").Collection("big")
 	_, err = col.DeleteMany(ctx, bson.D{{}})
 	assert.Nil(t, err)
@@ -189,6 +242,7 @@ func TestWriteBatchesAndCursorsThroughProxy(t *testing.T) {
 	assert.Nil(t, cur.All(ctx, &all))
 	assert.Len(t, all, n-1)
 
+	settle(rec, "app-batch")
 	st := rec.Status()["apps"].([]map[string]any)
 	var docs, ops map[string]int64
 	for _, a := range st {
@@ -212,15 +266,16 @@ func TestProxyWorksWithoutTelemetry(t *testing.T) {
 	assert.Nil(t, err)
 	lookup := func(string) *mdbap.Mongo { return upstream }
 	d, _ := NewDynamic("", zap.L())
-	p, err := NewProxy(zap.L(), sd, "", "tcp4", ":27041", false, lookup, d)
+	port := freePort(t)
+	p, err := NewProxy(zap.L(), sd, "", "tcp4", fmt.Sprintf(":%d", port), false, lookup, d)
 	assert.Nil(t, err)
 	go func() { _ = p.Run() }()
 	defer p.Shutdown()
-	time.Sleep(200 * time.Millisecond)
+	waitListening(t, port)
 
-	c, err := mongoConnect("mongodb://localhost:27041/test", options.Client().SetAppName("whatever"))
+	c, err := mongoConnect(fmt.Sprintf("mongodb://localhost:%d/test", port), options.Client().SetAppName("whatever"))
 	assert.Nil(t, err)
-	defer c.Disconnect(ctx)
+	defer func() { _ = c.Disconnect(ctx) }()
 	col := c.Database("tel_b").Collection("t")
 	_, err = col.InsertOne(ctx, bson.D{{Key: "a", Value: 1}})
 	assert.Nil(t, err)
@@ -231,6 +286,7 @@ func TestProxyWorksWithoutTelemetry(t *testing.T) {
 }
 
 func mongoConnect(uri string, opts ...*options.ClientOptions) (*mongo.Client, error) {
-	all := append([]*options.ClientOptions{options.Client().ApplyURI(uri)}, opts...)
+	// retryWrites=false: see setupClient in proxy_test.go
+	all := append([]*options.ClientOptions{options.Client().ApplyURI(uri).SetRetryWrites(false)}, opts...)
 	return mongo.Connect(ctx, all...)
 }

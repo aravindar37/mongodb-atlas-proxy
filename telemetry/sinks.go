@@ -53,7 +53,7 @@ func NewNDJSONSink(path string, maxMB int) (*NDJSONSink, error) {
 }
 
 func (s *NDJSONSink) open() error {
-	f, err := os.OpenFile(s.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o640)
+	f, err := os.OpenFile(s.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}

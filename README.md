@@ -155,7 +155,7 @@ Example record (NDJSON, one line per app per window; the per-class latency secti
 
 **Where it goes**
 - the log (one JSON line per record, message `telemetry`) unless `-telemetry-no-log`;
-- a file with `-telemetry-ndjson path` (rotated at 100 MB, one backup `path.1` kept; `-` is stdout);
+- a file with `-telemetry-ndjson path` (created with mode 0600, rotated at 100 MB, one backup `path.1` kept; `-` is stdout);
 - the admin listener (`-admin 127.0.0.1:9100`):
   - `/metrics` Prometheus text: `atlasproxy_app_ops_total{cluster,app,cmd,target,result}`, histograms `atlasproxy_app_request_seconds`, `atlasproxy_app_upstream_seconds` and `atlasproxy_app_wait_seconds` (`{cluster,app,class}`), `atlasproxy_app_docs_total{cmd}`, `atlasproxy_app_bytes_total`, `atlasproxy_app_connections`, `atlasproxy_app_inflight`, `atlasproxy_app_errors_total{code}`, `atlasproxy_telemetry_enabled`;
   - `/status` JSON with lifetime totals per app;
@@ -241,7 +241,9 @@ This is an early project. It is used in load tests against Atlas and has not bee
 make test
 ```
 
-Some tests need three MongoDB servers reachable as `mongo1`, `mongo2` and `mongo3` on port 27017. CI runs them as service containers (see `.github/workflows/workflow.yaml`); `docker-compose.yml` starts the same three servers for use inside a Docker network.
+Some tests need three MongoDB servers reachable as `mongo1`, `mongo2` and `mongo3` on port 27017 (set `CI=true` to use those names; without it the tests use `localhost:27017`). CI runs them as service containers (see `.github/workflows/workflow.yaml`); `docker-compose.yml` starts the same three servers for use inside a Docker network.
+
+A few of the upstream tests depend on timing between the test client and the proxy's own start-up. The ones that failed at random with the unmodified upstream code are fixed here (see `NOTICE`). `TestProxyWithDynamicConfig` still fails very rarely (about 1 run in 60, with upstream's code as well) with a 30 second server selection timeout; re-run it if CI reports it.
 
 ## Relationship to mongobetween
 

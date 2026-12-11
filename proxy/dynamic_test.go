@@ -1,8 +1,10 @@
+// This file is derived from mongobetween (https://github.com/coinbase/mongobetween), licensed under the Apache
+// License, Version 2.0. It has been modified by the mongodb-atlas-proxy authors; see NOTICE for a summary of the changes.
+
 package proxy
 
 import (
 	"go.uber.org/zap"
-	"io/ioutil"
 	"os"
 	"testing"
 
@@ -22,7 +24,7 @@ func TestDynamic(t *testing.T) {
 		}
 	  }
 	}`
-	f, err := ioutil.TempFile("", "*.json")
+	f, err := os.CreateTemp("", "*.json")
 	assert.Nil(t, err)
 	defer func() {
 		_ = os.Remove(f.Name())
