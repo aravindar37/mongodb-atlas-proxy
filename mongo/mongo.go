@@ -42,11 +42,36 @@ type Mongo struct {
 	roundTripCancel func()
 }
 
-func extractTopology(c *mongo.Client) *topology.Topology {
-	e := reflect.ValueOf(c).Elem()
-	d := e.FieldByName("deployment")
+// extractTopology reads the topology that the driver's client keeps in its unexported field "deployment". The proxy needs
+// it to choose servers and to read the topology's description, and the driver offers no public way to get it. A driver
+// release may rename or retype the field, so this checks every step and says what changed instead of panicking; Connect
+// calls it at start-up, before a request is served. See TestExtractTopologyFromTheDriversClient for the check in CI.
+func extractTopology(c *mongo.Client) (*topology.Topology, error) {
+	return topologyOf(c)
+}
+
+func topologyOf(client interface{}) (*topology.Topology, error) {
+	v := reflect.ValueOf(client)
+	if v.Kind() != reflect.Ptr || v.IsNil() || v.Elem().Kind() != reflect.Struct {
+		return nil, fmt.Errorf("the driver's client is %T, not a pointer to a struct", client)
+	}
+	d := v.Elem().FieldByName("deployment")
+	if !d.IsValid() {
+		return nil, fmt.Errorf("%T has no field \"deployment\": this version of the MongoDB Go driver is not supported by the proxy", client)
+	}
+	if !d.CanAddr() {
+		return nil, fmt.Errorf("the field \"deployment\" of %T cannot be read", client)
+	}
 	d = reflect.NewAt(d.Type(), unsafe.Pointer(d.UnsafeAddr())).Elem() // #nosec G103
-	return d.Interface().(*topology.Topology)
+	if d.Kind() == reflect.Interface && d.IsNil() {
+		return nil, fmt.Errorf("the field \"deployment\" of %T is empty", client)
+	}
+	held := d.Interface()
+	t, ok := held.(*topology.Topology)
+	if !ok || t == nil {
+		return nil, fmt.Errorf("the field \"deployment\" of %T holds a %T, not a *topology.Topology: this version of the MongoDB Go driver is not supported by the proxy", client, held)
+	}
+	return t, nil
 }
 
 func Connect(log *zap.Logger, sd *statsd.Client, opts *options.ClientOptions, ping bool) (*Mongo, error) {
@@ -70,7 +95,11 @@ func Connect(log *zap.Logger, sd *statsd.Client, opts *options.ClientOptions, pi
 		log.Info("Pong")
 	}
 
-	t := extractTopology(c)
+	t, err := extractTopology(c)
+	if err != nil {
+		_ = c.Disconnect(context.Background())
+		return nil, err
+	}
 	go topologyMonitor(log, t)
 
 	rtCtx, rtCancel := context.WithCancel(context.Background())

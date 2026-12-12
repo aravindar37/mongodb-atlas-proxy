@@ -1,4 +1,4 @@
-.PHONY: build docker test lint
+.PHONY: build docker test lint vuln
 
 build:
 	go build -o bin/mongodb-atlas-proxy .
@@ -10,4 +10,7 @@ test:
 	go test -count 1 -race ./...
 
 lint:
-	GOGC=75 golangci-lint run --timeout 10m --concurrency 32 -v -E golint ./...
+	GOGC=75 golangci-lint run --timeout 10m ./...
+
+vuln:
+	govulncheck ./...

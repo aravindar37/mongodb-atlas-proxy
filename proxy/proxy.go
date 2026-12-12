@@ -231,7 +231,7 @@ func (p *Proxy) accept(l net.Listener) {
 				closed("connection_closed", []string{})
 			}()
 
-			var conn net.Conn = c
+			conn := c
 			if sec.TLS != nil {
 				tc := tls.Server(c, sec.TLS)
 				_ = tc.SetDeadline(time.Now().Add(tlsHandshakeLimit))

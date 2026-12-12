@@ -189,7 +189,7 @@ func compile(cfg Config, version uint64) (*compiled, error) {
 		if err != nil {
 			return nil, fmt.Errorf("rules[%d]: %v", i, err)
 		}
-		if err := pr.Rule.validate(fmt.Sprintf("rules[%d]", i)); err != nil {
+		if err := pr.validate(fmt.Sprintf("rules[%d]", i)); err != nil {
 			return nil, err
 		}
 		c.rules = append(c.rules, compiledRule{re: re, rule: pr.Rule})

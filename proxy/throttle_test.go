@@ -287,7 +287,7 @@ func TestInflightLimitProtectsThePool(t *testing.T) {
 	}
 
 	// mode reject: at most 2 run at once, the others are refused at once
-	rec, c := setup(t, throttle.Config{Enabled: true, Enforce: true, Default: throttle.Rule{MaxInflight: ip(2), Mode: throttle.ModeReject}})
+	_, c := setup(t, throttle.Config{Enabled: true, Enforce: true, Default: throttle.Rule{MaxInflight: ip(2), Mode: throttle.ModeReject}})
 	ok, refused := run(c, 6)
 	assert.Equal(t, 6, ok+refused)
 	assert.GreaterOrEqual(t, refused, 2, "ok %d refused %d", ok, refused)
@@ -296,7 +296,7 @@ func TestInflightLimitProtectsThePool(t *testing.T) {
 	assert.Equal(t, 2, ok, "refused %d", refused)
 
 	// mode delay: they wait for a slot and all get through
-	rec, c = setup(t, throttle.Config{Enabled: true, Enforce: true, Default: throttle.Rule{MaxInflight: ip(2), Mode: throttle.ModeDelay, MaxDelay: dp(5 * time.Second)}})
+	rec, c := setup(t, throttle.Config{Enabled: true, Enforce: true, Default: throttle.Rule{MaxInflight: ip(2), Mode: throttle.ModeDelay, MaxDelay: dp(5 * time.Second)}})
 	start := time.Now()
 	ok, refused = run(c, 6)
 	assert.Equal(t, 6, ok, "refused %d", refused)
@@ -310,7 +310,7 @@ func TestUnacknowledgedWritesAreDelayedNeverRefused(t *testing.T) {
 	port, _ := startThrottled(t, rec, throttle.Config{Enabled: true, Enforce: true,
 		Default: throttle.Rule{OpsPerSec: fp(50), Burst: ip(2), Mode: throttle.ModeReject, MaxDelay: dp(40 * time.Millisecond)},
 		Apps:    map[string]throttle.Rule{"app-checker": {Enabled: new(bool)}}})
-	w0 := appClient(t, port, "app-t7", options.Client().SetWriteConcern(writeconcern.New(writeconcern.W(0))))
+	w0 := appClient(t, port, "app-t7", options.Client().SetWriteConcern(writeconcern.Unacknowledged()))
 	checker := appClient(t, port, "app-checker")
 	col := w0.Database("app_0908").Collection("w0")
 	_, _ = checker.Database("app_0908").Collection("w0").DeleteMany(ctx, bson.D{})

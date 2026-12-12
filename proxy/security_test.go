@@ -79,7 +79,7 @@ func closedByPeer(c net.Conn, wait time.Duration) bool {
 		return true
 	}
 	ne, ok := err.(net.Error)
-	return !(ok && ne.Timeout()) // a reset also counts; only a timeout means it is still open
+	return !ok || !ne.Timeout() // a reset also counts; only a timeout means it is still open
 }
 
 // probeReleased waits for the connection that startSecureProxy makes to see that the listener works to be closed on the

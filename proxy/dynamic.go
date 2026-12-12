@@ -7,18 +7,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
-	"os"
 	"sync"
 	"time"
 
-	"github.com/hashicorp/go-getter"
 	"go.uber.org/zap"
 
 	"github.com/aravindar37/mongodb-atlas-proxy/throttle"
 )
-
-var getterMu sync.Mutex
 
 type Dynamic struct {
 	config   *DynamicClusters
@@ -100,7 +95,7 @@ func (d *Dynamic) start(url string, log *zap.Logger) error {
 		for {
 			time.Sleep(10 * time.Second) // TODO make configurable
 			if err := d.poll(url, log); err != nil {
-				log.Error("Error polling dynamic URL", zap.String("url", url), zap.Error(err))
+				log.Error("Error polling dynamic URL", zap.String("url", redact(url)), zap.Error(err))
 			}
 		}
 	}()
@@ -109,43 +104,7 @@ func (d *Dynamic) start(url string, log *zap.Logger) error {
 }
 
 func (d *Dynamic) poll(url string, log *zap.Logger) error {
-	f, err := os.CreateTemp("", "*.json")
-	if err != nil {
-		return err
-	}
-	err = f.Close() // Close now, reopen after writing
-	if err != nil {
-		return err
-	}
-	defer func() {
-		_ = f.Close() // need another Close because reopened below
-		_ = os.Remove(f.Name())
-	}()
-
-	// Copy the input URI to the temporary file before reading. go-getter supports reading from a variety
-	// of input URIs, see https://github.com/hashicorp/go-getter.
-	pwd, _ := os.Getwd()
-	client := &getter.Client{
-		Ctx:  context.Background(),
-		Src:  url,
-		Dst:  f.Name(),
-		Pwd:  pwd,
-		Mode: getter.ClientModeFile,
-	}
-	// go-getter keeps shared state that Client.Get writes, so concurrent polls (several Dynamic values, as in tests) are serialized
-	getterMu.Lock()
-	err = client.Get()
-	getterMu.Unlock()
-	if err != nil {
-		return err
-	}
-
-	f, err = os.Open(f.Name())
-	if err != nil {
-		return err
-	}
-
-	body, err := io.ReadAll(f)
+	body, err := readSource(context.Background(), url)
 	if err != nil {
 		return err
 	}
