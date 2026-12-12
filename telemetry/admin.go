@@ -120,6 +120,20 @@ func (r *Recorder) WritePrometheus(w io.Writer) {
 	for i, name := range rejectReasons {
 		fmt.Fprintf(w, "atlasproxy_rejected_total{reason=\"%s\"} %d\n", name, r.rejected[i].Load())
 	}
+	fmt.Fprint(w, "# HELP atlasproxy_app_throttle_total What the limiter decided, by app and outcome (delayed, rejected, would_delay, would_reject, overrun, exempt).\n# TYPE atlasproxy_app_throttle_total counter\n")
+	for _, a := range apps {
+		for i := range a.thr {
+			if n := a.thr[i].Load(); n > 0 {
+				fmt.Fprintf(w, "atlasproxy_app_throttle_total{cluster=\"%s\",app=\"%s\",outcome=\"%s\"} %d\n", esc(a.cluster), esc(a.name), throttleNames[i], n)
+			}
+		}
+	}
+	fmt.Fprint(w, "# HELP atlasproxy_app_throttle_delay_seconds_total Time that requests were held back by the limiter, by app.\n# TYPE atlasproxy_app_throttle_delay_seconds_total counter\n")
+	for _, a := range apps {
+		if n := a.thrDelayNs.Load(); n > 0 {
+			fmt.Fprintf(w, "atlasproxy_app_throttle_delay_seconds_total{cluster=\"%s\",app=\"%s\"} %g\n", esc(a.cluster), esc(a.name), float64(n)/1e9)
+		}
+	}
 	fmt.Fprint(w, "# HELP atlasproxy_app_errors_total Failed operations, by app and MongoDB error code (-1 is a transport failure).\n# TYPE atlasproxy_app_errors_total counter\n")
 	for _, a := range apps {
 		a.errMu.Lock()
@@ -165,7 +179,13 @@ func (r *Recorder) Status() map[string]any {
 				classes[classNames[i]] = n
 			}
 		}
-		apps = append(apps, map[string]any{"cluster": a.cluster, "app": a.name, "requests": total, "errors": errs,
+		thr := map[string]int64{}
+		for i := range a.thr {
+			if n := a.thr[i].Load(); n > 0 {
+				thr[throttleNames[i]] = n
+			}
+		}
+		apps = append(apps, map[string]any{"throttle": thr, "throttle_delay_ms": float64(a.thrDelayNs.Load()) / 1e6, "cluster": a.cluster, "app": a.name, "requests": total, "errors": errs,
 			"ops": ops, "docs": docs, "target": target, "classes": classes, "conns": a.conns.Load(), "inflight": a.inflight.Load(),
 			"bytes_in": a.bytesIn.Load(), "bytes_out": a.bytesOut.Load()})
 	}
@@ -175,8 +195,12 @@ func (r *Recorder) Status() map[string]any {
 			rejected[name] = n
 		}
 	}
-	return map[string]any{"rejected": rejected, "enabled": r.enabled.Load(), "level": r.CurrentLevel().String(), "window_s": r.window.Seconds(),
+	out := map[string]any{"rejected": rejected, "enabled": r.enabled.Load(), "level": r.CurrentLevel().String(), "window_s": r.window.Seconds(),
 		"dropped": r.Dropped.Load(), "stream_subscribers": r.hub.Subscribers(), "apps": apps}
+	for name, f := range r.extras {
+		out[name] = f()
+	}
+	return out
 }
 
 // AdminHandler serves /healthz, /metrics, /status and /telemetry/stream. If token is not empty, everything except

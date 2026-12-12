@@ -157,3 +157,19 @@ func TestClassifyWriteBatchSize(t *testing.T) {
 	assert.Equal(t, 3, Classify(&opInsert{fullCollectionName: "d.c", documents: []bsoncore.Document{doc(1), doc(2), doc(3)}}).Docs)
 	assert.Equal(t, 1, Classify(&opUpdate{fullCollectionName: "d.c"}).Docs)
 }
+
+func TestClassifyTransactionStatements(t *testing.T) {
+	plain := msgInfo(t, bson.D{{Key: "find", Value: "c"}, {Key: "$db", Value: "d"}, {Key: "txnNumber", Value: int64(1)}})
+	assert.False(t, plain.InTxn, "a retryable write has a txnNumber but is not a transaction")
+	autocommitTrue := msgInfo(t, bson.D{{Key: "find", Value: "c"}, {Key: "$db", Value: "d"}, {Key: "autocommit", Value: true}})
+	assert.False(t, autocommitTrue.InTxn)
+	first := msgInfo(t, bson.D{{Key: "insert", Value: "c"}, {Key: "$db", Value: "d"}, {Key: "txnNumber", Value: int64(1)}, {Key: "autocommit", Value: false}, {Key: "startTransaction", Value: true}})
+	assert.True(t, first.InTxn)
+	assert.True(t, first.TxnStart)
+	later := msgInfo(t, bson.D{{Key: "find", Value: "c"}, {Key: "$db", Value: "d"}, {Key: "txnNumber", Value: int64(1)}, {Key: "autocommit", Value: false}})
+	assert.True(t, later.InTxn)
+	assert.False(t, later.TxnStart)
+	commit := msgInfo(t, bson.D{{Key: "commitTransaction", Value: 1}, {Key: "$db", Value: "admin"}, {Key: "txnNumber", Value: int64(1)}, {Key: "autocommit", Value: false}})
+	assert.True(t, commit.InTxn)
+	assert.Equal(t, ClassTxn, commit.Class)
+}

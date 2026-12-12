@@ -19,6 +19,7 @@ import (
 	"github.com/aravindar37/mongodb-atlas-proxy/auth"
 	"github.com/aravindar37/mongodb-atlas-proxy/mongo"
 	"github.com/aravindar37/mongodb-atlas-proxy/telemetry"
+	"github.com/aravindar37/mongodb-atlas-proxy/throttle"
 )
 
 const unknownApp = "_unknown"
@@ -69,6 +70,8 @@ type connection struct {
 	appName string
 	app     *telemetry.App
 
+	thr        *throttle.Manager
+	lim        *throttle.Limiter // the limiter of the app this connection belongs to (nil until needed, reset when the app changes)
 	sec        *Security
 	readArmed  bool // a read deadline is set on conn
 	writeArmed bool // a write deadline is set on conn
@@ -80,7 +83,7 @@ type connection struct {
 	ownedDB    string // the last database the identity was allowed to use
 }
 
-func handleConnection(log *zap.Logger, sd *statsd.Client, address string, conn net.Conn, mongoLookup MongoLookup, dynamic *Dynamic, kill chan interface{}, tel *Telemetry, cluster string, sec *Security) {
+func handleConnection(log *zap.Logger, sd *statsd.Client, address string, conn net.Conn, mongoLookup MongoLookup, dynamic *Dynamic, kill chan interface{}, tel *Telemetry, cluster string, sec *Security, thr *throttle.Manager) {
 	defer func() {
 		if r := recover(); r != nil {
 			if ok, suppressed := panicLog.Allow(); ok {
@@ -106,6 +109,7 @@ func handleConnection(log *zap.Logger, sd *statsd.Client, address string, conn n
 		tel:     tel,
 		cluster: cluster,
 		sec:     sec,
+		thr:     thr,
 	}
 	defer c.releaseApp()
 	if sec.MTLSIdentity && !c.identityFromCertificate() {
@@ -201,7 +205,7 @@ func (c *connection) handleMessage() (err error) {
 	var info mongo.RequestInfo
 	tracking := false
 	classified := false
-	if c.tel != nil && (isMaster || c.tel.Rec.Enabled()) || c.sec.needsInfo() {
+	if c.tel != nil && (isMaster || c.tel.Rec.Enabled()) || c.sec.needsInfo() || c.throttling() {
 		info, classified = mongo.Classify(op), true
 	}
 	if c.tel != nil && classified {
@@ -266,8 +270,25 @@ func (c *connection) handleMessage() (err error) {
 		}
 	}
 
+	// The limiter: before a pooled connection is taken, so a refused request never uses one.
+	var admitted throttle.Decision
+	if res == nil && !isMaster && classified && c.throttling() {
+		var reply *mongo.Message
+		var code int32
+		if admitted, reply, code, err = c.admit(op, info, unacknowledged); err != nil {
+			return
+		}
+		if reply != nil {
+			req.Meta.Failed, req.Meta.ErrCode = true, code
+			local = true
+			res = reply
+		}
+	}
+
 	if res == nil {
-		if res, err = c.roundTrip(req, isMaster, tags); err != nil {
+		res, err = c.roundTrip(req, isMaster, tags)
+		c.release(admitted) // the operation is no longer running at Atlas, whatever the result
+		if err != nil {
 			return
 		}
 	}
@@ -384,6 +405,7 @@ func (c *connection) setApp(name string) {
 		c.app.ConnClose()
 	}
 	c.appName = name
+	c.lim = nil
 	c.app = c.tel.Rec.App(c.cluster, name)
 	c.app.ConnOpen()
 }
@@ -524,4 +546,69 @@ func (c *connection) roundTrip(msg *mongo.Message, isMaster bool, tags []string)
 	}
 
 	return client.RoundTrip(msg, tags)
+}
+
+// throttling reports whether requests go through the limiter.
+func (c *connection) throttling() bool { return c.thr != nil && c.tel != nil && c.thr.Enabled() }
+
+// limiter returns the limiter of the app of this connection; the app is _unknown until it is known.
+func (c *connection) limiter() *throttle.Limiter {
+	if c.lim == nil {
+		if c.app == nil {
+			c.setApp(unknownApp)
+		}
+		c.lim = c.thr.Limiter(c.cluster, c.appName)
+	}
+	return c.lim
+}
+
+var throttleOutcome = map[throttle.Outcome]int{
+	throttle.Delayed: telemetry.ThrottleDelayed, throttle.Rejected: telemetry.ThrottleRejected, throttle.WouldDelay: telemetry.ThrottleWouldDelay,
+	throttle.WouldReject: telemetry.ThrottleWouldReject, throttle.Overrun: telemetry.ThrottleOverrun, throttle.Exempt: telemetry.ThrottleExempt,
+}
+
+// admit asks the limiter about a request that is about to be sent to Atlas. It waits when the limiter says so. A refused
+// request comes back as the reply to send (the Atlas overload error) and its code; an error ends the connection.
+func (c *connection) admit(op mongo.Operation, info mongo.RequestInfo, unacknowledged bool) (dec throttle.Decision, reply *mongo.Message, code int32, err error) {
+	lim := c.limiter()
+	dec = lim.Admit(throttle.Request{Command: info.Command, Class: string(info.Class), Docs: info.Docs, InTxn: info.InTxn,
+		TxnStart: info.TxnStart, Unacknowledged: unacknowledged}, c.kill)
+	if dec.Outcome != throttle.Allowed {
+		if i, ok := throttleOutcome[dec.Outcome]; ok {
+			c.app.Throttle(i, dec.Lost())
+		}
+	}
+	switch dec.Outcome {
+	case throttle.Rejected:
+		rr := c.thr.Reject(c.appName, dec.Why)
+		reply = mongo.NewErrorReplyLabels(op, rr.Code, rr.CodeName, rr.Message, rr.Labels)
+		if reply == nil { // a legacy request that has no reply form
+			return dec, nil, 0, errRefused
+		}
+		return dec, reply, rr.Code, nil
+	}
+	if dec.Delay > 0 && !c.sleep(dec.Delay) { // the proxy is closing
+		lim.Done(dec)
+		return dec, nil, 0, io.EOF
+	}
+	return dec, nil, 0, nil
+}
+
+// release gives back the in-flight slot of an admitted request.
+func (c *connection) release(d throttle.Decision) {
+	if d.Held() && c.lim != nil {
+		c.lim.Done(d)
+	}
+}
+
+// sleep waits for d, and returns false if the proxy is shut down meanwhile.
+func (c *connection) sleep(d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-c.kill:
+		return false
+	}
 }

@@ -127,3 +127,35 @@ func TestIsMasterReportsSaslMechanisms(t *testing.T) {
 	vals, _ := arr.Values()
 	assert.Len(t, vals, 0)
 }
+
+func TestErrorReplyWithLabels(t *testing.T) {
+	req := decodedRequest(t, bson.D{{Key: "find", Value: "c"}, {Key: "$db", Value: "d"}})
+	rep := NewErrorReplyLabels(req, 463, "IngressOperationRateLimitExceeded", "Request rejected", []string{"SystemOverloadedError", "RetryableError", "NoWritesPerformed"})
+	if !assert.NotNil(t, rep) {
+		return
+	}
+	op, err := Decode(rep.Wm)
+	assert.Nil(t, err)
+	doc := CommandDocument(op)
+	arr, ok := doc.Lookup("errorLabels").ArrayOK()
+	assert.True(t, ok)
+	vals, _ := arr.Values()
+	var got []string
+	for _, v := range vals {
+		got = append(got, v.StringValue())
+	}
+	assert.Equal(t, []string{"SystemOverloadedError", "RetryableError", "NoWritesPerformed"}, got)
+	code, _ := doc.Lookup("code").AsInt32OK()
+	assert.EqualValues(t, 463, code)
+	// without labels there is no errorLabels field
+	plain := NewErrorReply(req, 13, "Unauthorized", "x")
+	op, _ = Decode(plain.Wm)
+	_, err = CommandDocument(op).LookupErr("errorLabels")
+	assert.Equal(t, bsoncore.ErrElementNotFound, err)
+	// the legacy form carries them too
+	q := &opQuery{reqID: 9, fullCollectionName: "admin.$cmd", query: bsoncoreDoc(t, bson.D{{Key: "find", Value: 1}})}
+	legacy := NewErrorReplyLabels(q, 463, "X", "y", []string{"SystemOverloadedError"})
+	op, _ = Decode(legacy.Wm)
+	_, ok = op.(*opReply).documents[0].Lookup("errorLabels").ArrayOK()
+	assert.True(t, ok)
+}

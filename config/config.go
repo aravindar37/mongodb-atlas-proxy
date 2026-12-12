@@ -4,6 +4,7 @@
 package config
 
 import (
+	"bytes"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/DataDog/datadog-go/statsd"
@@ -27,6 +29,7 @@ import (
 	"github.com/aravindar37/mongodb-atlas-proxy/mongo"
 	"github.com/aravindar37/mongodb-atlas-proxy/proxy"
 	"github.com/aravindar37/mongodb-atlas-proxy/telemetry"
+	"github.com/aravindar37/mongodb-atlas-proxy/throttle"
 	"github.com/aravindar37/mongodb-atlas-proxy/util"
 )
 
@@ -54,6 +57,9 @@ type Config struct {
 	mongos   map[string]*mongo.Mongo
 
 	sec *proxy.Security
+
+	thrCfg throttle.Config
+	thr    *throttle.Manager
 }
 
 // telemetryConfig holds the per-app telemetry and admin listener flags.
@@ -133,11 +139,27 @@ func (c *Config) Proxies(log *zap.Logger) (proxies []*proxy.Proxy, err error) {
 	var tel *proxy.Telemetry
 	if rec != nil {
 		tel = &proxy.Telemetry{Rec: rec, DBPattern: c.tel.dbPattern, DBTemplate: c.tel.dbTemplate, StatsdAppTag: c.tel.statsdAppTag}
-		// the dynamic config can switch telemetry on and off and change its level while running
-		apply := func(dc proxy.DynamicClusters) {
-			if dc.Telemetry == nil {
-				return
-			}
+	}
+
+	// The limiter exists when the proxy was started with -throttle; its limits can then change while it runs.
+	var thr *throttle.Manager
+	if c.thrCfg.Enabled {
+		thr = throttle.NewManager()
+		if err := thr.SetConfig(c.thrCfg); err != nil {
+			return nil, err
+		}
+		c.thr = thr
+		rec.SetStatusExtra("throttle", func() interface{} { return thr.Status() })
+		log.Info("Throttling", zap.Bool("enforce", c.thrCfg.Enforce))
+	}
+
+	// the dynamic config can switch telemetry on and off, change its level, and change the limits while running
+	var lastThrottle []byte
+	var applyMu sync.Mutex // the dynamic file is polled by its own goroutine
+	apply := func(dc proxy.DynamicClusters) {
+		applyMu.Lock()
+		defer applyMu.Unlock()
+		if rec != nil && dc.Telemetry != nil {
 			if dc.Telemetry.Level != "" {
 				if l, err := telemetry.ParseLevel(dc.Telemetry.Level); err == nil {
 					rec.SetLevel(l)
@@ -150,10 +172,24 @@ func (c *Config) Proxies(log *zap.Logger) (proxies []*proxy.Proxy, err error) {
 				log.Info("Telemetry switched by dynamic config", zap.Bool("enabled", *dc.Telemetry.Enabled))
 			}
 		}
-		d.OnUpdate(apply)
-		if cur, ok := d.Config(); ok {
-			apply(cur)
+		if dc.Throttle != nil {
+			cur, _ := json.Marshal(dc.Throttle)
+			if bytes.Equal(cur, lastThrottle) { // the file is read every few seconds; act only when this part changed
+				return
+			}
+			lastThrottle = cur
+			if thr == nil {
+				log.Warn("Ignoring the throttle part of the dynamic config: start the proxy with -throttle")
+			} else if err := thr.SetConfig(*dc.Throttle); err != nil {
+				log.Warn("Ignoring the throttle part of the dynamic config", zap.Error(err))
+			} else {
+				log.Info("Throttle limits changed by dynamic config", zap.Bool("enabled", dc.Throttle.Enabled), zap.Bool("enforce", dc.Throttle.Enforce))
+			}
 		}
+	}
+	d.OnUpdate(apply)
+	if cur, ok := d.Config(); ok {
+		apply(cur)
 	}
 
 	if c.sec != nil {
@@ -178,6 +214,7 @@ func (c *Config) Proxies(log *zap.Logger) (proxies []*proxy.Proxy, err error) {
 			return nil, err
 		}
 		p.SetTelemetry(tel)
+		p.SetThrottle(thr)
 		if err := p.SetSecurity(c.sec); err != nil {
 			return nil, err
 		}
@@ -190,8 +227,8 @@ func (c *Config) Proxies(log *zap.Logger) (proxies []*proxy.Proxy, err error) {
 // listener was asked for.
 func (c *Config) newRecorder(log *zap.Logger) (*telemetry.Recorder, error) {
 	t := c.tel
-	if !t.enabled && t.adminAddr == "" {
-		return nil, nil
+	if !t.enabled && t.adminAddr == "" && !c.thrCfg.Enabled {
+		return nil, nil // nothing that needs to name the apps
 	}
 	rec := telemetry.New(log, telemetry.Options{Enabled: t.enabled, Level: t.level, Window: t.window, SlowMs: t.slowMs, SampleRate: t.sample, MaxApps: t.maxApps})
 	if t.logSink {
@@ -266,6 +303,7 @@ func parseFlags() (*Config, error) {
 	var telLevel, telNDJSON, adminAddr, adminToken, dbPattern, dbTemplate string
 	var telWindow time.Duration
 	var sf securityFlags
+	var tf throttleFlags
 	var maxApps int
 	var telSlowMs int
 	var telSample float64
@@ -294,6 +332,7 @@ func parseFlags() (*Config, error) {
 	flag.BoolVar(&statsdAppTag, "statsd-app-tag", false, "Add an app:<name> tag to the StatsD metrics")
 	flag.IntVar(&maxApps, "max-apps", 2000, "Most distinct app names tracked per cluster; further names are counted as _overflow (0: no limit)")
 	sf.register()
+	tf.register()
 
 	flag.Parse()
 
@@ -336,6 +375,10 @@ func parseFlags() (*Config, error) {
 	}
 
 	sec, err := sf.build(tel.dbPattern, tel.dbTemplate)
+	if err != nil {
+		return nil, err
+	}
+	thrCfg, err := tf.config()
 	if err != nil {
 		return nil, err
 	}
@@ -395,6 +438,7 @@ func parseFlags() (*Config, error) {
 		statsd:     statsdClient,
 		tel:        tel,
 		sec:        sec,
+		thrCfg:     thrCfg,
 	}, nil
 }
 

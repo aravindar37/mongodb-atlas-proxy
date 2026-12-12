@@ -100,6 +100,21 @@ func (c *classStats) observe(series int, d time.Duration) {
 	c.h[series][bucketOf(ns)].Add(1)
 }
 
+// What the limiter decided, counted per app. A request that was let through unchanged is not counted.
+var throttleNames = []string{"delayed", "rejected", "would_delay", "would_reject", "overrun", "exempt"}
+
+const nThrottle = 6
+
+// Throttle outcomes, for App.Throttle.
+const (
+	ThrottleDelayed = iota
+	ThrottleRejected
+	ThrottleWouldDelay
+	ThrottleWouldReject
+	ThrottleOverrun
+	ThrottleExempt
+)
+
 // App holds the lock-free statistics of one application on one cluster. All fields are updated with atomics on the
 // request path; only the flusher goroutine touches prev.
 type App struct {
@@ -108,6 +123,9 @@ type App struct {
 	ops  [nCmd][nTarget][2]atomic.Int64 // [command][target][0 ok, 1 error]
 	cls  [nClass]classStats
 	docs [nCmd]atomic.Int64 // documents / statements carried by successful insert, update and delete batches
+
+	thr        [nThrottle]atomic.Int64 // decisions of the limiter
+	thrDelayNs atomic.Int64            // time requests were held back by the limiter (delayed and overrun)
 
 	bytesIn, bytesOut atomic.Int64
 	conns             atomic.Int64
@@ -124,6 +142,14 @@ func (a *App) ConnOpen()  { a.conns.Add(1) }
 func (a *App) ConnClose() { a.conns.Add(-1) }
 func (a *App) Name() string {
 	return a.name
+}
+
+// Throttle counts one decision of the limiter (one of the Throttle constants) and the time the request was held back.
+func (a *App) Throttle(outcome int, delay time.Duration) {
+	a.thr[outcome].Add(1)
+	if delay > 0 {
+		a.thrDelayNs.Add(int64(delay))
+	}
 }
 
 func (a *App) noteErr(code int32) {
@@ -143,6 +169,8 @@ type snap struct {
 	bytesIn  int64
 	bytesOut int64
 	errs     map[int32]int64
+	thr      [nThrottle]int64
+	thrDelay int64
 }
 
 type clsSnap struct {
@@ -175,6 +203,10 @@ func (a *App) load(s *snap) {
 	}
 	s.bytesIn = a.bytesIn.Load()
 	s.bytesOut = a.bytesOut.Load()
+	for i := range a.thr {
+		s.thr[i] = a.thr[i].Load()
+	}
+	s.thrDelay = a.thrDelayNs.Load()
 	a.errMu.Lock()
 	s.errs = make(map[int32]int64, len(a.errCodes))
 	for k, v := range a.errCodes {

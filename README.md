@@ -14,7 +14,9 @@ A proxy for MongoDB Atlas that adds tenant (app) level observability for massive
 - **Live switching** of telemetry on or off, and of its level, through the dynamic configuration file, with no restart.
 - **Several Atlas clusters behind one process**, one listener per cluster.
 
-Not built yet (see [Status](#status)): reading from secondaries, throttling of noisy apps, sending each app's name on to Atlas, routing several clusters through one port.
+- **Per-app throttling.** A rate limit (token bucket) and a cap on operations running at once, for each app; an app over its limit waits a little or is refused with the same overload error that Atlas sends. It starts in observe mode, which only decides and counts. See [Throttling](#throttling).
+
+Not built yet (see [Status](#status)): reading from secondaries, sending each app's name on to Atlas, routing several clusters through one port.
 
 ## How it works
 
@@ -103,6 +105,22 @@ Usage: mongodb-atlas-proxy [OPTIONS] address1=uri1 [address2=uri2] ...
     	With level requests: always record requests slower than this many milliseconds (default 100)
   -telemetry-window duration
     	How often per-app telemetry records are written (default 10s)
+  -throttle
+    	Turn the per-app limiter on. It decides and counts every request but lets all of them through until -throttle-enforce (or enforce in the dynamic file)
+  -throttle-burst int
+    	How much of a spike the default limit absorbs (0: twice the rate)
+  -throttle-enforce
+    	Apply the limits: delay or refuse the requests of an app that is over its limit
+  -throttle-max-delay duration
+    	Longest wait in mode delay (default 500ms)
+  -throttle-max-inflight int
+    	Default limit of operations of one app running at once at Atlas (0: none)
+  -throttle-mode string
+    	What an app over its limit gets: delay (wait up to -throttle-max-delay, then refuse) or reject (refuse at once) (default "delay")
+  -throttle-ops-per-sec float
+    	Default limit of an app, in commands per second (0: none)
+  -throttle-unknown-ops-per-sec float
+    	Limit of the requests that name no app (_unknown), in commands per second (-1: the default limit, 0: none) (default -1)
   -tls-cert string
     	PEM certificate chain: makes the listeners speak TLS (with -tls-key)
   -tls-client-ca string
@@ -279,6 +297,90 @@ Always refused, on every database: `listDatabases` and the user and role command
 * Speculative authentication in the first `hello` is not used; drivers fall back to the normal login, which costs one extra round trip per new connection.
 * Cost: the checks add about half a microsecond to a request, and a TLS handshake about a quarter of a millisecond of CPU on the proxy per new connection, measured on a laptop. A longer measurement on the proxy host has not been made.
 
+## Throttling
+
+One app that sends too much, or that runs slow queries, can use the whole pool of connections to Atlas and slow every other app down. The limiter gives each app a share. It works in the proxy, **before a pooled connection is taken**, so a refused request never reaches Atlas.
+
+### What it limits
+
+| Limit | Meaning |
+|---|---|
+| `ops_per_sec`, `burst` | A token bucket: the steady rate and how big a spike it absorbs (default twice the rate). |
+| `reads_per_sec`, `writes_per_sec` | Optional separate buckets for reads and for writes. |
+| `max_inflight` | Operations of the app running at Atlas at the same time. A slow app (a scan of a big unindexed collection) is held to its share of the pool, whatever its rate. |
+| `mode` | `delay` (default): wait for a token for up to `max_delay` (500 ms), then refuse. `reject`: refuse at once. |
+| `cost` | `ops` (default): one command is one. `items`: an insert counts its documents, an update or delete its statements. A batch above the burst takes a whole burst, so it is not refused for ever. |
+
+**Never limited:** the handshake (`hello`, `isMaster`, `ping`), `endSessions`, `killCursors`, `commitTransaction`, `abortTransaction`, and the statements of a transaction that has started (its first statement is counted, the rest are not, so a transaction is not left half open). `getMore` is counted but not limited, since it continues a query that was admitted (`throttle_getmore: true` limits it too). A write that asks for no reply (`w: 0`) cannot be answered with an error, so it is only delayed, and let through after `max_delay` (counted as `overrun`).
+
+### Start in observe mode
+
+```
+mongodb-atlas-proxy -throttle -telemetry -admin 127.0.0.1:9100 -throttle-ops-per-sec 50 -throttle-max-inflight 20 ':27016=${ATLAS_URI}'
+```
+
+`-throttle` turns the limiter on. Until `-throttle-enforce`, it **only decides and counts**: every request goes through, and `atlasproxy_app_throttle_total{outcome="would_reject"}` (or `would_delay`) shows what enforcing would have done. Read the counters per app, set the limits above what each app really needs (a start is about three times its normal rate), then enforce.
+
+| Flag | Default | |
+|---|---|---|
+| `-throttle` | off | Turns the limiter on. Limits can then be changed live (below). |
+| `-throttle-enforce` | off | Apply the limits. |
+| `-throttle-ops-per-sec`, `-throttle-burst` | 0 (no limit), twice the rate | Default limit of an app. |
+| `-throttle-mode`, `-throttle-max-delay` | `delay`, 500ms | What an app over its limit gets. |
+| `-throttle-max-inflight` | 0 (none) | Default cap of operations running at once. |
+| `-throttle-unknown-ops-per-sec` | -1 (as the default) | Limit of the requests that name no app (`_unknown`). It is usually right to make this one stricter. |
+
+The limiter names the apps the way telemetry does ([Starting the proxy](#starting-the-proxy-with-and-without-authentication)): by the login if logins are required, otherwise by the `appName` the client sends, which is only a claim. **Without logins an app can use another app's name**, and spend its allowance. Use logins or client certificates where that matters.
+
+### Limits per app, and changing them while it runs
+
+The flags give the default. Per-app limits come from the `throttle` part of the dynamic file (`-dynamic`), which the proxy re-reads every 10 seconds; a change replaces the whole throttling setup and takes effect with no restart, keeping the tokens that apps have earned. A configuration that does not parse or check is refused, with a warning in the log, and the previous one stays.
+
+```json
+{
+  "throttle": {
+    "enabled": true,
+    "enforce": false,
+    "default": {"ops_per_sec": 50, "burst": 100, "mode": "delay", "max_delay": "500ms", "max_inflight": 20, "cost": "ops"},
+    "rules": [{"match": "app-01[0-9][0-9]", "ops_per_sec": 25}],
+    "apps": {"app-0007": {"ops_per_sec": 200, "burst": 400}, "app-0133": {"enabled": false}},
+    "_unknown": {"ops_per_sec": 5, "mode": "reject"}
+  }
+}
+```
+
+Limits add up in this order: `default`, then each matching entry of `rules` (the pattern must match the whole app name), then `_unknown` for `_unknown` and `_overflow`, then the app's own entry in `apps`. A field that is not set keeps what the step before set; a number set to 0, or `"enabled": false`, switches that limit off.
+
+### What an app gets when it is refused
+
+The code, the code name and the message are the ones that Atlas returns when it sheds load, so that an app handles both in one place: `ok: 0`, code 463 `IngressOperationRateLimitExceeded`, and a message that ends with the app and the limit: `Request rejected: ingress operation rate limit exceeded (mongodb-atlas-proxy: app app-0007 over 50 ops/s)`. The connection stays open. All of it can be changed in `reject` (`code`, `code_name`, `labels`, `message`).
+
+**A refusal is not retried: it carries one label, `SystemOverloadedError`.** Atlas sends `RetryableError` and `NoWritesPerformed` as well, and the driver's reaction to the labels is what decides whether an app sees a failure at once or a delay that hides it. Measured with a refused `insert`, `find`, `update`, `aggregate` and `count` for each driver (`tools/driver-check`, which anyone can rerun against their own driver versions), counting how many times the proxy saw the request:
+
+| Driver | Atlas's labels (`SystemOverloadedError` + `RetryableError`) | The default here (`SystemOverloadedError`) |
+|---|---|---|
+| pymongo 4.9.2 | 1 try, error | 1 try, error |
+| pymongo 4.20.3 | **3 tries**, error after about 0.5 s | 1 try, error |
+| Node.js driver 6.8.0 | 1 try, error | 1 try, error |
+| Node.js driver 7.10.0 | **3 tries**, error after about 0.5 s | 1 try, error |
+| mongosh 2.9.2 | **3 tries**, error | 1 try, error |
+| Go driver 1.14 (the simulator) | 1 try, error | 1 try, error |
+
+The newer drivers retry an overload error by themselves when it has both labels, so each refused request is tried again twice, and every retry is a new request for the limiter. For an app that is over its limit a retry only adds load, and the app does not see the failure until the retries are used up. With `SystemOverloadedError` alone, every driver above raises the error to the app at the first refusal, for writes as well, and the proxy counts one refusal for each failed request.
+
+`NoWritesPerformed` is not sent either: the Go driver 1.14 turns an error that has it into *no error*. With the proxy in front of MongoDB 8.0, 10 inserts over a limit came back as 10 successes while only 2 were stored, and refused `find`s failed with "database response does not contain a cursor". If you add a label to `reject.labels` (for example `RetryableError`, to let apps back off and retry), try every driver your apps use first, writes included.
+
+### What you can see
+
+* `atlasproxy_app_throttle_total{app, outcome}` with the outcomes `delayed`, `rejected`, `would_delay`, `would_reject`, `overrun` and `exempt`, and `atlasproxy_app_throttle_delay_seconds_total{app}`: the time that apps were held back. The same under `throttle` for each app in `/status`, with the state of the limiter (`/status` → `throttle`), and in the telemetry windows (`throttle`, `throttle_delay_ms`).
+* A refusal is also counted as an error with code 463 in the app's telemetry. A code 463 that came from Atlas is counted the same way: `throttle.rejected` tells the two apart.
+
+### What it does not do
+
+* The limits are per proxy process. With several proxies behind a load balancer, each applies its own limit, so give each its share (the limit divided by the number of proxies) or send an app always to the same proxy.
+* It limits requests, not the cost of one: a single slow query counts as one operation. `max_inflight` is what holds slow queries back.
+* The cost of a decision is about 0.1 µs of CPU and no allocation (measured on a laptop).
+
 ## Per-app telemetry
 
 With `-telemetry`, the proxy counts operations and measures latency **per application**. It is off by default; when it is off the cost is one atomic load per request.
@@ -382,7 +484,7 @@ This is an early project. It is used in load tests against Atlas and has not bee
 | Per-app telemetry and the admin listener | Done |
 | `isMaster` / `hello` with real wire versions | Done. The proxy answers them only when they are sent to the `admin` database, which is what drivers do. From another database (for example `db.hello()` in `mongosh`) they are forwarded and the real replica set reply is returned. |
 | Reading from secondaries | **Not built.** The proxy sends every request to the primary, even when the client asks for a secondary. |
-| Throttling of noisy apps | **Not built.** |
+| Throttling of noisy apps | **Built**, in observe mode unless enforcement is switched on; see [Throttling](#throttling). One limiter per proxy process: with several proxies each has its own. |
 | Sending each app's name to Atlas | **Not built.** Atlas sees the `appName` in the proxy's own connection string, not the apps' names. |
 | Routing several clusters through one port by app name | **Not built.** Use one port per cluster. |
 | Client authentication and TLS on the listener | **Built, off by default**: SCRAM-SHA-256 logins or client certificates, per-app database rules and listener limits; see [Securing the listener](#securing-the-listener). Without these flags the proxy accepts plain connections and holds the Atlas credentials itself, so run it only inside a trusted network. |

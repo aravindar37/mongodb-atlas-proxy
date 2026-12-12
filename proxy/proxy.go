@@ -18,6 +18,7 @@ import (
 
 	"github.com/aravindar37/mongodb-atlas-proxy/mongo"
 	"github.com/aravindar37/mongodb-atlas-proxy/telemetry"
+	"github.com/aravindar37/mongodb-atlas-proxy/throttle"
 	"github.com/aravindar37/mongodb-atlas-proxy/util"
 )
 
@@ -39,6 +40,7 @@ type Proxy struct {
 
 	tel *Telemetry
 	sec *Security
+	thr *throttle.Manager
 
 	quit chan interface{}
 	kill chan interface{}
@@ -75,6 +77,10 @@ func NewProxy(log *zap.Logger, sd *statsd.Client, label, network, address string
 func (p *Proxy) SetTelemetry(t *Telemetry) {
 	p.tel = t
 }
+
+// SetThrottle puts the limiter in front of the requests of this proxy. Call before Run. The limiter needs the telemetry
+// of the proxy (it names the apps), and does nothing until its configuration enables it.
+func (p *Proxy) SetThrottle(m *throttle.Manager) { p.thr = m }
 
 // SetSecurity sets the limits and the authentication rules of this proxy. Call before Run. Without it the proxy uses
 // DefaultLimits and accepts any client.
@@ -244,7 +250,7 @@ func (p *Proxy) accept(l net.Listener) {
 			}
 
 			log.Info("Accept")
-			handleConnection(log, p.statsd, p.address, conn, p.mongoLookup, p.dynamic, p.kill, p.tel, p.label, sec)
+			handleConnection(log, p.statsd, p.address, conn, p.mongoLookup, p.dynamic, p.kill, p.tel, p.label, sec, p.thr)
 
 			_ = conn.Close()
 			log.Info("Close")

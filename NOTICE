@@ -54,6 +54,11 @@ saying so. Changes:
     go-getter are serialized, since the library keeps shared state (a data race when two polls overlap).
     mongo/ismaster.go: the hello reply can list the SASL mechanisms. telemetry/recorder.go, telemetry/admin.go:
     a cap on the number of app names and counters of refused connections and requests.
+  * New package throttle: the per-app limiter (token buckets, a cap on operations running at once, observe,
+    delay and reject modes), its configuration, and the throttling flags in config/throttle.go. proxy/connection.go
+    asks it before each request is sent to Atlas; proxy/dynamic.go carries its limits in the dynamic file;
+    mongo/reply.go builds error replies with error labels; mongo/request.go also reports transaction statements;
+    the telemetry package counts what the limiter decides.
   * Not carried over: .codeflow.yml, Coinbase's internal repository policy file.
   * Replaced the deprecated io/ioutil package with io and os in proxy/dynamic.go, proxy/dynamic_test.go
     and proxy/proxy_test.go.
