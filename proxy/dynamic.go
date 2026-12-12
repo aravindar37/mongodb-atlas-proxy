@@ -14,6 +14,8 @@ import (
 
 	"github.com/hashicorp/go-getter"
 	"go.uber.org/zap"
+
+	"github.com/aravindar37/mongodb-atlas-proxy/throttle"
 )
 
 var getterMu sync.Mutex
@@ -26,6 +28,10 @@ type Dynamic struct {
 
 type DynamicClusters struct {
 	Clusters map[string]DynamicCluster
+
+	// Throttle replaces the limits of the limiter while the proxy runs (the proxy must have been started with -throttle).
+	// Absent: the limits from the command line stay.
+	Throttle *throttle.Config `json:"throttle,omitempty"`
 
 	// Telemetry switches per-app telemetry on or off and changes its level while the proxy is running.
 	Telemetry *DynamicTelemetry `json:",omitempty"`

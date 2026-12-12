@@ -491,3 +491,40 @@ func TestRejectCountersAreExported(t *testing.T) {
 	assert.Contains(t, sb.String(), `atlasproxy_rejected_total{reason="auth_failed"} 1`)
 	assert.Contains(t, sb.String(), `atlasproxy_rejected_total{reason="tls_handshake"} 0`)
 }
+
+func TestThrottleCountersAreExported(t *testing.T) {
+	r := New(zap.NewNop(), Options{Enabled: true, Level: LevelCounts, Window: time.Hour})
+	a := r.App("c1", "app-1")
+	// one request so that the window has something to report
+	began := r.Begin(a)
+	r.Finish(a, began, Obs{Command: "find", Class: "read", OK: true, Total: time.Millisecond})
+	a.Throttle(ThrottleRejected, 0)
+	a.Throttle(ThrottleRejected, 0)
+	a.Throttle(ThrottleDelayed, 30*time.Millisecond)
+	a.Throttle(ThrottleDelayed, 20*time.Millisecond)
+	a.Throttle(ThrottleWouldReject, 0)
+	r.SetStatusExtra("throttle", func() interface{} { return map[string]interface{}{"enabled": true} })
+
+	st := r.Status()
+	app := st["apps"].([]map[string]any)[0]
+	assert.Equal(t, map[string]int64{"rejected": 2, "delayed": 2, "would_reject": 1}, app["throttle"])
+	assert.InDelta(t, 50.0, app["throttle_delay_ms"], 0.001)
+	assert.Equal(t, map[string]interface{}{"enabled": true}, st["throttle"])
+
+	var sb strings.Builder
+	r.WritePrometheus(&sb)
+	out := sb.String()
+	assert.Contains(t, out, `atlasproxy_app_throttle_total{cluster="c1",app="app-1",outcome="rejected"} 2`)
+	assert.Contains(t, out, `atlasproxy_app_throttle_total{cluster="c1",app="app-1",outcome="delayed"} 2`)
+	assert.NotContains(t, out, `outcome="overrun"`, "an outcome that never happened is not exported")
+	assert.Contains(t, out, `atlasproxy_app_throttle_delay_seconds_total{cluster="c1",app="app-1"} 0.05`)
+
+	// the window record carries the difference since the last window
+	cur, prev := snap{}, snap{}
+	a.load(&cur)
+	rec := buildRecord(a, &cur, &prev, [nClass][nSeries]int64{}, false, time.Now(), 10*time.Second)
+	if assert.NotNil(t, rec) {
+		assert.Equal(t, map[string]int64{"rejected": 2, "delayed": 2, "would_reject": 1}, rec.Throttle)
+		assert.InDelta(t, 50.0, rec.ThrottleMs, 0.001)
+	}
+}

@@ -111,6 +111,7 @@ type Recorder struct {
 	perCl   map[string]int // apps per cluster, for maxApps
 
 	rejected [len(rejectReasons)]atomic.Int64 // by rejectReasons
+	extras   map[string]func() interface{}    // more parts of /status, for example the limiter
 
 	sinks  []Sink
 	hub    *Hub
@@ -192,6 +193,14 @@ func (r *Recorder) App(cluster, name string) *App {
 		r.perCl[cluster]++
 	}
 	return a
+}
+
+// SetStatusExtra adds a part to /status that f computes when it is asked for. Call before the admin listener starts.
+func (r *Recorder) SetStatusExtra(name string, f func() interface{}) {
+	if r.extras == nil {
+		r.extras = map[string]func() interface{}{}
+	}
+	r.extras[name] = f
 }
 
 // Reject counts a rejected connection or request by reason (one of the Reject constants).
@@ -404,6 +413,8 @@ type Record struct {
 	Classes     map[string]*ClassRec `json:"classes"`
 	Docs        map[string]int64     `json:"docs,omitempty"` // documents / statements in successful write batches, by command
 	Errors      map[string]int64     `json:"errors,omitempty"`
+	Throttle    map[string]int64     `json:"throttle,omitempty"`          // what the limiter decided in the window
+	ThrottleMs  float64              `json:"throttle_delay_ms,omitempty"` // time requests were held back by the limiter
 	BytesIn     int64                `json:"bytes_in"`
 	BytesOut    int64                `json:"bytes_out"`
 	Conns       int64                `json:"conns"`
@@ -496,6 +507,15 @@ func buildRecord(a *App, cur, prev *snap, maxes [nClass][nSeries]int64, latency 
 			rec.Errors[fmt.Sprint(code)] = d
 		}
 	}
+	for i := range cur.thr {
+		if d := cur.thr[i] - prev.thr[i]; d > 0 {
+			if rec.Throttle == nil {
+				rec.Throttle = map[string]int64{}
+			}
+			rec.Throttle[throttleNames[i]] = d
+		}
+	}
+	rec.ThrottleMs = ms(time.Duration(cur.thrDelay - prev.thrDelay))
 	for c := range cur.docs {
 		if d := cur.docs[c] - prev.docs[c]; d > 0 {
 			if rec.Docs == nil {

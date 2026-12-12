@@ -30,6 +30,8 @@ type RequestInfo struct {
 	Collection string
 	AppName    string // client.application.name; only set on a handshake (isMaster / hello)
 	Docs       int    // documents in an insert, statements in an update or delete batch (0 for other commands)
+	InTxn      bool   // the command is a statement of a multi-document transaction (autocommit: false)
+	TxnStart   bool   // it is the first statement of that transaction (startTransaction: true)
 }
 
 // RoundTripMeta is filled in by Mongo.RoundTrip on the request message, for telemetry.
@@ -177,6 +179,12 @@ func classifyDocument(doc bsoncore.Document, db string) RequestInfo {
 	}
 	if info.Command == "aggregate" && aggregateWrites(doc) {
 		info.Class = ClassWrite // $out / $merge
+	}
+	if ac, ok := doc.Lookup("autocommit").BooleanOK(); ok && !ac {
+		info.InTxn = true
+		if st, ok := doc.Lookup("startTransaction").BooleanOK(); ok && st {
+			info.TxnStart = true
+		}
 	}
 	switch info.Command {
 	case "isMaster", "ismaster", "hello":

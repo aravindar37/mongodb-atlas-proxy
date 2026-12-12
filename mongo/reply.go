@@ -53,12 +53,26 @@ func NewDocumentReply(request Operation, doc bsoncore.Document) *Message {
 // NewErrorReply builds the reply to a request that failed with a MongoDB style error: ok 0, errmsg, code and codeName.
 // Use a fixed, generic message for anything a client without credentials can trigger. See NewDocumentReply for nil.
 func NewErrorReply(request Operation, code int32, codeName, message string) *Message {
-	doc, err := bson.Marshal(bson.D{
+	return NewErrorReplyLabels(request, code, codeName, message, nil)
+}
+
+// NewErrorReplyLabels is NewErrorReply for an error with error labels, which drivers read to decide what to do:
+// SystemOverloadedError and RetryableError make a driver that knows them retry with a back-off.
+func NewErrorReplyLabels(request Operation, code int32, codeName, message string, labels []string) *Message {
+	d := bson.D{
 		{Key: "ok", Value: 0.0},
 		{Key: "errmsg", Value: message},
 		{Key: "code", Value: code},
 		{Key: "codeName", Value: codeName},
-	})
+	}
+	if len(labels) > 0 {
+		arr := bson.A{}
+		for _, l := range labels {
+			arr = append(arr, l)
+		}
+		d = append(d, bson.E{Key: "errorLabels", Value: arr})
+	}
+	doc, err := bson.Marshal(d)
 	if err != nil {
 		return nil
 	}

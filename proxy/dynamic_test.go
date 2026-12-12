@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/aravindar37/mongodb-atlas-proxy/throttle"
 )
 
 func TestDynamic(t *testing.T) {
@@ -48,4 +50,33 @@ func TestDynamic(t *testing.T) {
 	dy = d.ForAddress("non-existent")
 	assert.False(t, dy.DisableWrites)
 	assert.Equal(t, dy.RedirectTo, "")
+}
+
+func TestDynamicConfigCarriesTheThrottleLimits(t *testing.T) {
+	f, err := os.CreateTemp("", "*.json")
+	assert.Nil(t, err)
+	defer func() { _ = os.Remove(f.Name()) }()
+	_, err = f.Write([]byte(`{
+	  "telemetry": {"enabled": true},
+	  "throttle": {"enabled": true, "enforce": true,
+	    "default": {"ops_per_sec": 50, "max_delay": "250ms", "mode": "delay"},
+	    "apps": {"app-0007": {"ops_per_sec": 200}},
+	    "_unknown": {"ops_per_sec": 5, "mode": "reject"}}
+	}`))
+	assert.Nil(t, err)
+	assert.Nil(t, f.Close())
+
+	d, err := NewDynamic(f.Name(), zap.NewNop())
+	assert.Nil(t, err)
+	cfg, ok := d.Config()
+	assert.True(t, ok)
+	if assert.NotNil(t, cfg.Throttle) {
+		assert.True(t, cfg.Throttle.Enabled && cfg.Throttle.Enforce)
+		assert.Equal(t, 50.0, *cfg.Throttle.Default.OpsPerSec)
+		assert.Equal(t, 200.0, *cfg.Throttle.Apps["app-0007"].OpsPerSec)
+		assert.Equal(t, "reject", cfg.Throttle.Unknown.Mode)
+		m := throttle.NewManager()
+		assert.Nil(t, m.SetConfig(*cfg.Throttle), "what the file carries is a valid configuration")
+	}
+	assert.NotNil(t, cfg.Telemetry, "the other parts are read as before")
 }
