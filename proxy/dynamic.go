@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -54,9 +55,33 @@ const (
 	ReadPreferencePrimary = "primary"
 )
 
+// How often the dynamic file and the users file are read again, unless told otherwise, and the limits of the setting.
+const (
+	DefaultPollInterval = 10 * time.Second
+	MinPollInterval     = time.Second
+	MaxPollInterval     = 24 * time.Hour
+)
+
+// ValidatePollInterval checks a poll interval setting: a loop that polls without a pause would read the file all the time.
+func ValidatePollInterval(name string, d time.Duration) error {
+	if d < MinPollInterval || d > MaxPollInterval {
+		return fmt.Errorf("%s must be between %s and %s, not %s", name, MinPollInterval, MaxPollInterval, d)
+	}
+	return nil
+}
+
+// NewDynamic reads the dynamic configuration (a file or a URL; empty: none) and polls it every DefaultPollInterval.
 func NewDynamic(url string, log *zap.Logger) (*Dynamic, error) {
+	return NewDynamicEvery(url, log, DefaultPollInterval)
+}
+
+// NewDynamicEvery is NewDynamic with the interval at which the source is read again.
+func NewDynamicEvery(url string, log *zap.Logger, every time.Duration) (*Dynamic, error) {
+	if err := ValidatePollInterval("the dynamic poll interval", every); err != nil {
+		return nil, err
+	}
 	d := Dynamic{}
-	err := d.start(url, log)
+	err := d.start(url, log, every)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +136,7 @@ func (d *Dynamic) ForAddress(address string) DynamicCluster {
 	return DynamicCluster{}
 }
 
-func (d *Dynamic) start(url string, log *zap.Logger) error {
+func (d *Dynamic) start(url string, log *zap.Logger, every time.Duration) error {
 	if url == "" {
 		return nil
 	}
@@ -123,7 +148,7 @@ func (d *Dynamic) start(url string, log *zap.Logger) error {
 
 	go func() {
 		for {
-			time.Sleep(10 * time.Second) // TODO make configurable
+			time.Sleep(every)
 			if err := d.poll(url, log); err != nil {
 				log.Error("Error polling dynamic URL", zap.String("url", redact(url)), zap.Error(err))
 			}

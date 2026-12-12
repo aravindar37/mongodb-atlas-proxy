@@ -43,6 +43,10 @@ var classNames = []string{"read", "write", "txn", "handshake", "other"}
 
 const nClass = 5
 
+// classHandshake is the class of what a driver sends by itself (heartbeats, logins, ping, session clean-up); the other
+// classes are the operations of the app.
+const classHandshake = 3
+
 func classIdx(class string) int {
 	switch class {
 	case "read":

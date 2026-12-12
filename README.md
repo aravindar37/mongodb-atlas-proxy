@@ -59,6 +59,10 @@ Usage: mongodb-atlas-proxy [OPTIONS] address1=uri1 [address2=uri2] ...
     	Identify an app by the common name of its client certificate (needs -tls-client-ca)
   -auth-users string
     	Users file: clients must log in with SCRAM-SHA-256 as an app (see the hash-password command)
+  -auth-users-poll-interval duration
+    	How often the -auth-users file is checked for changes (1s to 24h) (default 10s)
+  -dynamic-poll-interval duration
+    	How often the -dynamic file or URL is read again (1s to 24h) (default 10s)
   -dynamic string
     	File or URL to query for dynamic configuration
   -enable-sdam-logging
@@ -99,6 +103,10 @@ Usage: mongodb-atlas-proxy [OPTIONS] address1=uri1 [address2=uri2] ...
     	One of: counts, latency, requests (requests also records errors, slow requests and a sample) (default "latency")
   -telemetry-ndjson string
     	Write telemetry records as NDJSON to this file ('-' for stdout)
+  -telemetry-ndjson-keep int
+    	Rotated NDJSON telemetry files to keep besides the current one (0: delete a full file); disk used is at most (keep+1) x max-mb (default 1)
+  -telemetry-ndjson-max-mb int
+    	Size in MB at which the NDJSON telemetry file is rotated (0: never rotate) (default 100)
   -telemetry-no-log
     	Do not write telemetry records to the log
   -telemetry-sample float
@@ -267,7 +275,7 @@ read -rs PASSWORD; printf '%s' "$PASSWORD" | mongodb-atlas-proxy hash-password -
 mongodb-atlas-proxy -auth-users users.json ':27016=${ATLAS_URI}'
 ```
 
-The app connects with `mongodb://app-0007:<password>@proxy-host:27016/app_0007?authMechanism=SCRAM-SHA-256&authSource=admin&appName=app-0007`. The users file is checked every 10 seconds and re-read when it changes, so adding an app needs no restart (a file that no longer parses is reported and the previous users stay in force). It is created with mode 0600; keep it that way. Only SCRAM-SHA-256 is offered (the `hello` reply lists it in `saslSupportedMechs`); a driver told to use SCRAM-SHA-1 or another mechanism is refused. An unknown user and a wrong password get the same answer, and a failed login is held for `-auth-fail-delay` (250 ms) and closes the connection after 5 failures.
+The app connects with `mongodb://app-0007:<password>@proxy-host:27016/app_0007?authMechanism=SCRAM-SHA-256&authSource=admin&appName=app-0007`. The users file is checked every 10 seconds (`-auth-users-poll-interval`, 1 s to 24 h) and re-read when it changes, so adding an app needs no restart (a file that no longer parses is reported and the previous users stay in force). It is created with mode 0600; keep it that way. Only SCRAM-SHA-256 is offered (the `hello` reply lists it in `saslSupportedMechs`); a driver told to use SCRAM-SHA-1 or another mechanism is refused. An unknown user and a wrong password get the same answer, and a failed login is held for `-auth-fail-delay` (250 ms) and closes the connection after 5 failures.
 
 **Client certificates (mutual TLS).** The common name of the certificate is the app name:
 
@@ -336,7 +344,7 @@ The limiter names the apps the way telemetry does ([Starting the proxy](#startin
 
 ### Limits per app, and changing them while it runs
 
-The flags give the default. Per-app limits come from the `throttle` part of the dynamic file (`-dynamic`), which the proxy re-reads every 10 seconds; a change replaces the whole throttling setup and takes effect with no restart, keeping the tokens that apps have earned. A configuration that does not parse or check is refused, with a warning in the log, and the previous one stays.
+The flags give the default. Per-app limits come from the `throttle` part of the dynamic file (`-dynamic`), which the proxy re-reads every 10 seconds (`-dynamic-poll-interval`); a change replaces the whole throttling setup and takes effect with no restart, keeping the tokens that apps have earned. A configuration that does not parse or check is refused, with a warning in the log, and the previous one stays.
 
 ```json
 {
@@ -458,17 +466,19 @@ Latency starts when a request's first bytes arrive, so the time a client sits id
 
 Levels: `counts` (operation counts and bytes only), `latency` (adds the histograms), `requests` (adds one record per error, per request slower than `-telemetry-slow-ms`, and a `-telemetry-sample` share of the rest, with app, database, collection, command, timings and sizes; never filters or documents).
 
+**Counting: `operations` and `requests`.** `operations` is what the app sent: every request except the class `handshake`. `handshake` is the traffic a driver generates by itself, not on behalf of the app: the monitoring heartbeats (`isMaster`/`hello`, every 10 seconds and connection for most drivers, answered by the proxy itself), logins, `ping` and the clean-up of sessions (`endSessions`). `requests` in `/status` is both added. Compare **`operations`** (or the sum of the `read`, `write`, `txn` and `other` classes, or `atlasproxy_app_operations_total`) with the count of the app itself. Measured against the simulator, which counts one request per API call: the proxy's `requests` was 1.6% to 5% higher, and all of it was driver traffic (the more connections an app opens, and the longer they live, the more heartbeats); `operations` matches command by command (`find`, `insert`, `update`, `aggregate`, `delete`, `findAndModify` exact). What stays different is a matter of definition: an app request that takes several commands (a transaction is its statements plus `commitTransaction`, a `deleteMany` implemented as a find and a delete, a cursor that needs `getMore`) is one request to the app and several operations to the proxy, and anything the app does outside its own count (the simulator's one start-up check per app) is counted by the proxy.
+
 Example record (NDJSON, one line per app per window; the per-class latency section `classes` is left out here):
 
 ```json
-{"kind":"window","ts":"2026-12-09T10:00:10Z","window_s":10,"cluster":"atlas-1","app":"app-0007",
+{"kind":"window","ts":"2026-12-09T10:00:10Z","window_s":10,"cluster":"atlas-1","app":"app-0007","operations":146,
  "ops":{"find":120,"insert":14,"update":9,"getMore":3},"target":{"primary":146},
  "docs":{"insert":14,"update":9},"bytes_in":18234,"bytes_out":96320,"conns":4,"inflight_max":3}
 ```
 
 **Where it goes**
 - the log (one JSON line per record, message `telemetry`) unless `-telemetry-no-log`;
-- a file with `-telemetry-ndjson path` (created with mode 0600, rotated at 100 MB, one backup `path.1` kept; `-` is stdout);
+- a file with `-telemetry-ndjson path` (created with mode 0600; `-` is stdout). It is rotated when it reaches `-telemetry-ndjson-max-mb` (default 100; 0: never) and `-telemetry-ndjson-keep` (default 1) older files are kept as `path.1` (newest) to `path.N`; the disk used is at most (keep + 1) x max-mb, so a long test campaign needs a larger size or more files, or the oldest data is lost;
 - the admin listener (`-admin 127.0.0.1:9100`):
   - `/metrics` Prometheus text: `atlasproxy_app_ops_total{cluster,app,cmd,target,result}`, histograms `atlasproxy_app_request_seconds`, `atlasproxy_app_upstream_seconds` and `atlasproxy_app_wait_seconds` (`{cluster,app,class}`), `atlasproxy_app_docs_total{cmd}`, `atlasproxy_app_bytes_total`, `atlasproxy_app_connections`, `atlasproxy_app_inflight`, `atlasproxy_app_errors_total{code}`, `atlasproxy_telemetry_enabled`;
   - `/status` JSON with lifetime totals per app;
@@ -476,7 +486,7 @@ Example record (NDJSON, one line per app per window; the per-class latency secti
   - `/healthz` returns 503 when any cluster has no known primary;
 - `-statsd-app-tag` adds an `app:` tag to the StatsD metrics.
 
-**Switching it live.** The `-dynamic` file can carry a `Telemetry` section that is applied within one poll (10 s) without a restart:
+**Switching it live.** The `-dynamic` file can carry a `Telemetry` section that is applied within one poll (`-dynamic-poll-interval`, 10 s by default) without a restart:
 
 ```json
 {"Telemetry": {"Enabled": true, "Level": "requests"}}
@@ -509,7 +519,7 @@ Passing a file or URL as `-dynamic` allows some configuration to change while th
 
 This disables writes to the proxy served from address `:12345`, and redirects any traffic sent to `/var/tmp/cluster1.sock` to the proxy on `/var/tmp/cluster2.sock`, which is useful for minimal-downtime migrations between clusters. A cluster can also carry `"ReadPreference": "honor"` or `"primary"`, which overrides `-honor-read-preference` for it (see [Reading from secondaries](#reading-from-secondaries)).
 
-The source of `-dynamic` is a file (a path or `file://`) or an `http://` or `https://` URL, read at most 8 MiB, every 10 seconds. Other sources that earlier versions accepted through go-getter (S3, GCS, git, archives) are refused; copy the file to the host or serve it over HTTPS. A password in the URL is sent as basic authentication and is not logged.
+The source of `-dynamic` is a file (a path or `file://`) or an `http://` or `https://` URL, read at most 8 MiB, every `-dynamic-poll-interval` (default 10 seconds; 1 second to 24 hours). Other sources that earlier versions accepted through go-getter (S3, GCS, git, archives) are refused; copy the file to the host or serve it over HTTPS. A password in the URL is sent as basic authentication and is not logged.
 
 ## StatsD
 

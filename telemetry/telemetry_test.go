@@ -357,7 +357,7 @@ func TestAdminHandler(t *testing.T) {
 func TestNDJSONSinkRotates(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "t.ndjson")
-	s, err := NewNDJSONSink(path, 1)
+	s, err := NewNDJSONSink(path, 1, 1)
 	assert.Nil(t, err)
 	s.maxBytes = 200 // small, to force a rotation
 	line := []byte(strings.Repeat("x", 90))
@@ -370,6 +370,58 @@ func TestNDJSONSinkRotates(t *testing.T) {
 	// 5 lines of 91 bytes with a 200 byte limit: rotations after lines 2 and 4, one backup file is kept
 	assert.Equal(t, 1, strings.Count(string(cur), "\n"))
 	assert.Equal(t, 2, strings.Count(string(old), "\n"))
+}
+
+func TestNDJSONSinkKeepsTheConfiguredNumberOfFiles(t *testing.T) {
+	for _, keep := range []int{0, 1, 3} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "t.ndjson")
+		s, err := NewNDJSONSink(path, 1, keep)
+		assert.Nil(t, err)
+		s.maxBytes = 200 // two lines of 91 bytes per file
+		for i := 0; i < 20; i++ {
+			assert.Nil(t, s.Write("window", []byte(fmt.Sprintf("%090d", i))))
+		}
+		s.Close()
+		entries, _ := os.ReadDir(dir)
+		assert.Equal(t, keep+1, len(entries), "keep %d: the current file and %d older ones", keep, keep)
+		// the newest data is in the current file, the oldest kept in the highest number
+		cur, _ := os.ReadFile(path)
+		assert.Contains(t, string(cur), fmt.Sprintf("%090d", 19))
+		for n := 1; n <= keep; n++ {
+			b, err := os.ReadFile(fmt.Sprintf("%s.%d", path, n))
+			assert.Nil(t, err)
+			prev := ""
+			if n == 1 {
+				prev = string(cur)
+			} else {
+				pb, _ := os.ReadFile(fmt.Sprintf("%s.%d", path, n-1))
+				prev = string(pb)
+			}
+			assert.True(t, string(b) < prev, "file %d is older than file %d", n, n-1)
+		}
+	}
+}
+
+func TestNDJSONSinkNeverRotatesWithSizeZero(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "t.ndjson")
+	s, err := NewNDJSONSink(path, 0, 1)
+	assert.Nil(t, err)
+	for i := 0; i < 50; i++ {
+		assert.Nil(t, s.Write("window", []byte(strings.Repeat("x", 100))))
+	}
+	s.Close()
+	entries, _ := os.ReadDir(dir)
+	assert.Equal(t, 1, len(entries))
+}
+
+func TestNDJSONSinkRejectsBadRetention(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range [][2]int{{-1, 1}, {MaxNDJSONMB + 1, 1}, {100, -1}, {100, MaxNDJSONKeep + 1}} {
+		_, err := NewNDJSONSink(filepath.Join(dir, "x"), tc[0], tc[1])
+		assert.NotNil(t, err, "%v", tc)
+	}
 }
 
 func TestHubDoesNotBlockOnSlowSubscriber(t *testing.T) {
