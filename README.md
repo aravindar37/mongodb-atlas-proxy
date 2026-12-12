@@ -383,6 +383,26 @@ The newer drivers retry an overload error by themselves when it has both labels,
 * It limits requests, not the cost of one: a single slow query counts as one operation. `max_inflight` is what holds slow queries back.
 * The cost of a decision is about 0.1 µs of CPU and no allocation (measured on a laptop).
 
+## When the proxy itself fails
+
+A failure of the proxy (as opposed to an error that Atlas answered) is answered with an ordinary error reply, in the form of the request, and **the connection of the app stays open**. Before, the proxy closed the connection, which a driver sees as a network error: it clears its pool, marks the proxy unknown and fails everything that was on that connection. Only broken framing (a message that cannot be decoded, or a length outside the limits) and a request that has no reply form (an unacknowledged write, the legacy OP_INSERT and the like) still end the connection.
+
+The codes are those a MongoDB server or mongos sends in the same situation, because apps do not know codes of ours:
+
+| Failure | Code | Name | Labels | A driver |
+|---|---|---|---|---|
+| Writes are disabled for the address (`DisableWrites` in the dynamic file) | 13 | `Unauthorized` | none | raises it; reads still work |
+| No cluster is configured for the address (`RedirectTo` names an address that has none) | 1 | `InternalError` | none | raises it |
+| The proxy is shutting down | 91 | `ShutdownInProgress` | `RetryableWriteError` | retries once |
+| No server of the cluster can be selected (no primary during a failover, cluster unreachable) | 6 | `HostUnreachable` | `RetryableWriteError` | retries once |
+| No connection to the chosen server can be checked out | 6 | `HostUnreachable` | `RetryableWriteError` | retries once |
+| The connection to Atlas broke while the request was on it | 9001 | `SocketException` | `RetryableWriteError` | retries once (a retried write is safe with `retryWrites`) |
+| Anything else that is a fault of the proxy | 1 | `InternalError` | none | raises it |
+
+Inside a transaction a retryable failure carries `TransientTransactionError` instead (the app retries the transaction), and a `commitTransaction` that may have reached Atlas carries `UnknownTransactionCommitResult`. No failure carries `SystemOverloadedError`: that is the label of a throttling refusal ([Throttling](#throttling)), and it is kept for that. The messages are fixed and generic; the cause (host names, addresses) goes to the log and not to the app.
+
+A read with a read preference that no server matches, and an invalid read preference, are answered the same way (`FailedToSatisfyReadPreference`, `BadValue`; see [Reading from secondaries](#reading-from-secondaries)). In the per-app telemetry these requests are counted as errors with their code, and the target `local` for the first two rows.
+
 ## Reading from secondaries
 
 The proxy sends a read to a server that matches the read preference of the app, so the other members of the replica set (two of the three in Atlas) take part of the read load. This is **on by default**: an app that asks for the primary, or for nothing, is served by the primary exactly as before, and only an app that asks for a secondary in its connection string or in a query is affected. To send every request to the primary whatever the apps ask, start the proxy with `-honor-read-preference=false`, or set `"ReadPreference": "primary"` for one cluster in the dynamic file.
@@ -523,6 +543,7 @@ This is an early project. It is used in load tests against Atlas and has not bee
 | `isMaster` / `hello` with real wire versions | Done. The proxy answers them only when they are sent to the `admin` database, which is what drivers do. From another database (for example `db.hello()` in `mongosh`) they are forwarded and the real replica set reply is returned. |
 | Reading from secondaries | **Built, on by default** (`-honor-read-preference=false` turns it off): reads that ask for a secondary go to a matching server; see [Reading from secondaries](#reading-from-secondaries). Overriding the preference of an app that sends none is not built. |
 | Throttling of noisy apps | **Built**, in observe mode unless enforcement is switched on; see [Throttling](#throttling). One limiter per proxy process: with several proxies each has its own. |
+| Error replies for the proxy's own failures | **Built**: disabled writes, no cluster for an address, shutdown, no server, no connection and a broken upstream connection get an error reply and the connection stays open; see [When the proxy itself fails](#when-the-proxy-itself-fails). The checkout has no timeout of its own yet. |
 | Sending each app's name to Atlas | **Not built.** Atlas sees the `appName` in the proxy's own connection string, not the apps' names. |
 | Routing several clusters through one port by app name | **Not built.** Use one port per cluster. |
 | Client authentication and TLS on the listener | **Built, off by default**: SCRAM-SHA-256 logins or client certificates, per-app database rules and listener limits; see [Securing the listener](#securing-the-listener). Without these flags the proxy accepts plain connections and holds the Atlas credentials itself, so run it only inside a trusted network. |

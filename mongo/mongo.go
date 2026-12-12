@@ -230,7 +230,7 @@ func (m *Mongo) RoundTrip(msg *Message, tags []string) (_ *Message, err error) {
 	}()
 
 	if m.client == nil {
-		return nil, errors.New("connection closed")
+		return nil, ClosedFailure(errors.New("connection closed"))
 	}
 
 	// CursorID is pinned to a server by CursorID-collection name key
@@ -256,12 +256,12 @@ func (m *Mongo) RoundTrip(msg *Message, tags []string) (_ *Message, err error) {
 		if rp != nil { // as a mongos does: the request is refused, the connection stays
 			return m.errorReply(msg, 133, "FailedToSatisfyReadPreference", fmt.Sprintf("Could not find host matching read preference %s: %v", rp, err))
 		}
-		return nil, err
+		return nil, NoServerFailure(err)
 	}
 
 	conn, err := m.checkoutConnection(server)
 	if err != nil {
-		return nil, err
+		return nil, CheckoutFailure(err)
 	}
 
 	addr = conn.Address()
@@ -283,7 +283,7 @@ func (m *Mongo) RoundTrip(msg *Message, tags []string) (_ *Message, err error) {
 	// see https://github.com/mongodb/mongo-go-driver/blob/v1.7.2/x/mongo/driver/operation.go#L430-L432
 	ep, ok := server.(driver.ErrorProcessor)
 	if !ok {
-		return nil, errors.New("server ErrorProcessor type assertion failed")
+		return nil, InternalFailure(errors.New("server ErrorProcessor type assertion failed"), false)
 	}
 
 	unacknowledged := msg.Op.Unacknowledged()
@@ -292,7 +292,7 @@ func (m *Mongo) RoundTrip(msg *Message, tags []string) (_ *Message, err error) {
 	msg.Meta.Upstream = time.Since(upstreamStart)
 	if err != nil {
 		m.processError(err, ep, addr, conn)
-		return nil, err
+		return nil, UpstreamFailure(err)
 	}
 	if unacknowledged {
 		return &Message{}, nil
@@ -300,7 +300,7 @@ func (m *Mongo) RoundTrip(msg *Message, tags []string) (_ *Message, err error) {
 
 	op, err := Decode(wm)
 	if err != nil {
-		return nil, err
+		return nil, InternalFailure(err, true)
 	}
 
 	// check if an error is returned in the server response
