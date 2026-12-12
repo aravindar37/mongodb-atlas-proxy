@@ -371,7 +371,6 @@ func TestAuthWithoutEnforcementOnlyChecksTheLogin(t *testing.T) {
 // ---- TLS and client certificates ----
 
 type pki struct {
-	caPEM      []byte
 	caPool     *x509.CertPool
 	serverCert tls.Certificate
 	ca         *x509.Certificate
