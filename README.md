@@ -574,6 +574,8 @@ The code builds with Go 1.26 (`go.mod` names the toolchain, so `go` fetches it w
 
 The tests of secondary reads and failover need a real replica set. `tools/replicaset/up.sh` starts three MongoDB servers in Docker (one tagged `nodeType: ANALYTICS`, like an Atlas analytics node) and `tools/replicaset/test.sh` runs the tests in a container on their network; `tools/replicaset/down.sh` removes them. Without `MONGO_RS_URI` these tests are skipped, so `make test` is not affected.
 
+`tools/writeload` is a small open-loop write generator for load tests of the proxy and of a cluster, without the simulation engine (see [its README](tools/writeload/README.md)). On EC2, two instances (one per cluster) wrote 3,000 to 6,000 operations per second through the proxy with no error; the proxy process used 0.53 to 0.91 of one core on a t3.micro.
+
 Some tests need three MongoDB servers reachable as `mongo1`, `mongo2` and `mongo3` on port 27017 (set `CI=true` to use those names; without it the tests use `localhost:27017`). CI runs them as service containers (see `.github/workflows/workflow.yaml`); `docker-compose.yml` starts the same three servers for use inside a Docker network.
 
 A few of the upstream tests depend on timing between the test client and the proxy's own start-up. The ones that failed at random with the unmodified upstream code are fixed here (see `NOTICE`). `TestProxyWithDynamicConfig` still fails very rarely (about 1 run in 60, with upstream's code as well) with a 30 second server selection timeout; re-run it if CI reports it.
