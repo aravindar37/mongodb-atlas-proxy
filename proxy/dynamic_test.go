@@ -92,7 +92,14 @@ func TestHonorReadPreferenceFlagAndClusterOverride(t *testing.T) {
 	d, err := NewDynamic(f.Name(), zap.NewNop())
 	assert.Nil(t, err)
 
+	// the default is on: only a cluster that says "primary" does not
+	assert.True(t, d.HonorReadPreference(":1"))
+	assert.False(t, d.HonorReadPreference(":2"))
+	assert.True(t, d.HonorReadPreference(":3"))
+	assert.True(t, d.HonorReadPreference("unknown"))
+
 	// the flag is off: only a cluster that says "honor" honors it
+	d.SetHonorReadPreference(false)
 	assert.True(t, d.HonorReadPreference(":1"))
 	assert.False(t, d.HonorReadPreference(":2"))
 	assert.False(t, d.HonorReadPreference(":3"))

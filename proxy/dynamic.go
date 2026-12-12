@@ -17,10 +17,10 @@ import (
 )
 
 type Dynamic struct {
-	honorReads atomic.Bool // the -honor-read-preference flag; a cluster can override it
-	config     *DynamicClusters
-	mutex      sync.RWMutex
-	onUpdate   func(DynamicClusters)
+	primaryOnly atomic.Bool // the -honor-read-preference=false flag; a cluster can override it. Zero value: honor
+	config      *DynamicClusters
+	mutex       sync.RWMutex
+	onUpdate    func(DynamicClusters)
 }
 
 type DynamicClusters struct {
@@ -44,8 +44,8 @@ type DynamicCluster struct {
 	RedirectTo    string
 
 	// ReadPreference says what the proxy does with the read preference that an app sends: "honor" sends a read that asks
-	// for a secondary to a server that matches it, "primary" sends every request to the primary. Empty: the setting of
-	// the -honor-read-preference flag.
+	// for a secondary to a server that matches it (the default), "primary" sends every request to the primary. Empty: the
+	// setting of the -honor-read-preference flag, which is on unless it is set to false.
 	ReadPreference string `json:",omitempty"`
 }
 
@@ -81,7 +81,7 @@ func (d *Dynamic) Config() (DynamicClusters, bool) {
 }
 
 // SetHonorReadPreference sets what a cluster does when its dynamic configuration does not say.
-func (d *Dynamic) SetHonorReadPreference(honor bool) { d.honorReads.Store(honor) }
+func (d *Dynamic) SetHonorReadPreference(honor bool) { d.primaryOnly.Store(!honor) }
 
 // HonorReadPreference reports whether reads that ask for a secondary go to one, for the cluster of an address.
 func (d *Dynamic) HonorReadPreference(address string) bool {
@@ -95,7 +95,7 @@ func (d *Dynamic) honorFor(c DynamicCluster) bool {
 	case ReadPreferencePrimary:
 		return false
 	}
-	return d.honorReads.Load()
+	return !d.primaryOnly.Load()
 }
 
 func (d *Dynamic) ForAddress(address string) DynamicCluster {

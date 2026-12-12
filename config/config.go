@@ -334,7 +334,7 @@ func parseFlags() (*Config, error) {
 	flag.StringVar(&dbPattern, "app-db-pattern", "", "Regexp that maps a database name to an app when the client sent no appName (e.g. '^app_(\\d+)$')")
 	flag.StringVar(&dbTemplate, "app-db-template", "app-$1", "Template for the app name built from -app-db-pattern")
 	flag.BoolVar(&statsdAppTag, "statsd-app-tag", false, "Add an app:<name> tag to the StatsD metrics")
-	flag.BoolVar(&honorReads, "honor-read-preference", false, "Send a read that carries a read preference other than primary to a server that matches it (a secondary), instead of always to the primary. Per cluster address: \"ReadPreference\" in the dynamic file")
+	flag.BoolVar(&honorReads, "honor-read-preference", true, "Send a read that carries a read preference other than primary (from the connection string or the query of the app) to a server that matches it (a secondary). Set to false to send every request to the primary. Per cluster address: \"ReadPreference\" in the dynamic file")
 	flag.IntVar(&maxApps, "max-apps", 2000, "Most distinct app names tracked per cluster; further names are counted as _overflow (0: no limit)")
 	sf.register()
 	tf.register()

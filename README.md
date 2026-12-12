@@ -385,10 +385,10 @@ The newer drivers retry an overload error by themselves when it has both labels,
 
 ## Reading from secondaries
 
-By default every request goes to the primary, even when an app asks to read from a secondary. With `-honor-read-preference` (or `"ReadPreference": "honor"` for one cluster in the dynamic file) the proxy sends a read to a server that matches the app's read preference, and the other members of the replica set (two of the three in Atlas) take part of the read load.
+The proxy sends a read to a server that matches the read preference of the app, so the other members of the replica set (two of the three in Atlas) take part of the read load. This is **on by default**: an app that asks for the primary, or for nothing, is served by the primary exactly as before, and only an app that asks for a secondary in its connection string or in a query is affected. To send every request to the primary whatever the apps ask, start the proxy with `-honor-read-preference=false`, or set `"ReadPreference": "primary"` for one cluster in the dynamic file.
 
 ```
-mongodb-atlas-proxy -honor-read-preference 0.0.0.0:27016="mongodb+srv://user:pass@cluster0.example.mongodb.net/?label=cluster-1" ...
+mongodb-atlas-proxy -honor-read-preference=false 0.0.0.0:27016="mongodb+srv://user:pass@cluster0.example.mongodb.net/?label=cluster-1" ...   # the off switch
 ```
 
 An app asks for a secondary the way it does without the proxy, with `readPreference=secondary` (or `secondaryPreferred`, `primaryPreferred`, `nearest`) in its connection string or on a collection, and optionally tags and `maxStalenessSeconds`. The proxy presents itself as a `mongos`, so the driver adds `$readPreference` to the commands that are not meant for the primary, and the proxy reads it. Nothing in the app changes, and the message is forwarded as it came.
@@ -405,15 +405,15 @@ An app asks for a secondary the way it does without the proxy, with `readPrefere
 
 What an app sees when something is wrong: an invalid read preference (unknown mode, `maxStalenessSeconds` below 90, malformed tags) is answered with `BadValue`; a preference that no server matches (for example a tag nobody has) is answered with `FailedToSatisfyReadPreference` after the server selection timeout. In both cases the connection stays open. A client can make the proxy keep at most 512 distinct tag or staleness combinations.
 
-**What to know before you switch it on**
+**What to know about it**
 
 * **A secondary can be behind.** Reads from it can be stale, and an app that writes and reads right after may not see its own write unless it uses a causally consistent session. The proxy does not check replication lag itself; apps that care can set `maxStalenessSeconds` (90 or more), which the server selection honors.
-* **Few apps ask for secondaries.** Apps generated without a read preference never will; for them this switch changes nothing. Overriding an app's preference from the proxy (read routing by policy) is not built.
+* **Few apps ask for secondaries.** Apps that send no read preference never will; for them this changes nothing. Overriding an app's preference from the proxy (read routing by policy) is not built.
 * **More Atlas connections.** The proxy keeps a pool to every member it reads from, so connections to Atlas grow, up to the pool size per member (100 by default; `maxPoolSize` in the Atlas URI) and the cost of an idle pool is a few connections per server. Check the Atlas connection limit of your tier.
 * **Failover stays inside the proxy.** With `primaryPreferred` or `secondaryPreferred` an app keeps reading when the primary is down; writes wait for the new primary, and the retryable write of the driver is absorbed (tested: 2,000 writes through a step-down, none failed).
 * **It is visible.** The telemetry of each app counts requests by target (`primary`, `secondary`) in `/status` and in the telemetry windows, and the StatsD metrics have an `address` tag.
 
-Switch it on for one cluster first (`"ReadPreference": "honor"` in the dynamic file, which is read every 10 seconds), watch the `target` counts and the secondaries' load in Atlas, then turn it on for the others. `"ReadPreference": "primary"` for a cluster turns it off again at once, whatever the flag says.
+To take it back for one cluster, set `"ReadPreference": "primary"` for it in the dynamic file (read every 10 seconds); that wins over the flag. `"ReadPreference": "honor"` does the opposite, for a cluster when the flag is false. Watch the `target` counts and the secondaries' load in Atlas when the first apps start to use it.
 
 Tested against a three-node replica set (`tools/replicaset`): a `secondary` read ran only on secondaries (none on the primary), tags chose the tagged node, a cursor opened on a secondary finished there with `batchSize=1`, `primaryPreferred` was served by a secondary while there was no primary, and a step-down during 2,000 writes failed none of them.
 
@@ -521,7 +521,7 @@ This is an early project. It is used in load tests against Atlas and has not bee
 | Connection pooling, cursor and transaction pinning, retryable writes, change streams, GridFS, bulk writes, sessions | Inherited from mongobetween. Checked with a differential test suite (the same operations with and without the proxy, results compared) against MongoDB 5.0, 8.0 and Atlas; that suite is not part of this repository |
 | Per-app telemetry and the admin listener | Done |
 | `isMaster` / `hello` with real wire versions | Done. The proxy answers them only when they are sent to the `admin` database, which is what drivers do. From another database (for example `db.hello()` in `mongosh`) they are forwarded and the real replica set reply is returned. |
-| Reading from secondaries | **Built, off by default** (`-honor-read-preference`): reads that ask for a secondary go to a matching server; see [Reading from secondaries](#reading-from-secondaries). Overriding the preference of an app that sends none is not built. |
+| Reading from secondaries | **Built, on by default** (`-honor-read-preference=false` turns it off): reads that ask for a secondary go to a matching server; see [Reading from secondaries](#reading-from-secondaries). Overriding the preference of an app that sends none is not built. |
 | Throttling of noisy apps | **Built**, in observe mode unless enforcement is switched on; see [Throttling](#throttling). One limiter per proxy process: with several proxies each has its own. |
 | Sending each app's name to Atlas | **Not built.** Atlas sees the `appName` in the proxy's own connection string, not the apps' names. |
 | Routing several clusters through one port by app name | **Not built.** Use one port per cluster. |
@@ -546,7 +546,7 @@ A few of the upstream tests depend on timing between the test client and the pro
 
 ### MongoDB API compatibility test
 
-[mongo-api-compatibility-test/](mongo-api-compatibility-test/) holds a suite of 157 cases that runs the same MongoDB driver calls directly against a server and through the proxy and compares answers, errors and database state, with its [report](mongo-api-compatibility-test/report/compatibility-report.md) ([HTML version](mongo-api-compatibility-test/report/compatibility-report.html)). It is a separate Go module and is not run by `make test` or CI. Result on Atlas 8.0.40: 156 cases identical, 1 documented difference (reads from secondaries were not routed; they are since the `-honor-read-preference` flag). The runs were made before the rename; see its README.
+[mongo-api-compatibility-test/](mongo-api-compatibility-test/) holds a suite of 157 cases that runs the same MongoDB driver calls directly against a server and through the proxy and compares answers, errors and database state, with its [report](mongo-api-compatibility-test/report/compatibility-report.md) ([HTML version](mongo-api-compatibility-test/report/compatibility-report.html)). It is a separate Go module and is not run by `make test` or CI. Result on Atlas 8.0.40: 156 cases identical, 1 documented difference (reads from secondaries were not routed; they are now). The runs were made before the rename; see its README.
 
 ## Relationship to mongobetween
 
