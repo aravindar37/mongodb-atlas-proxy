@@ -8,7 +8,7 @@ A proxy for MongoDB Atlas that adds tenant (app) level observability for massive
 ## What it does
 
 - **Connection multiplexing.** Many application connections share one small pool per Atlas cluster, so the number of Atlas connections stops growing with the number of apps.
-- **Per-app telemetry.** Operation counts, latency (p50, p95, p99, max), errors by code, bytes, connections and documents per write batch, for every app, written to the log, an NDJSON file, Prometheus, a live event stream, or StatsD. The app is identified by the `appName` in the client's connection string.
+- **Per-app telemetry.** Operation counts, latency (p50, p95, p99, max), errors by code, bytes, connections and documents per write batch, for every app, written to the log, an NDJSON file, Prometheus, a live event stream, or StatsD. The app is identified by the `appName` in the client's connection string, or, if you turn authentication on, by the login; see [Starting the proxy](#starting-the-proxy-with-and-without-authentication).
 - **Admin listener** with `/healthz`, `/metrics`, `/status` and `/telemetry/stream`.
 - **A handshake that tells clients the truth about the server.** The proxy answers `isMaster` and `hello` itself, reports the wire versions of the real Atlas servers, and replies in the format of the request. Snapshot reads and Stable API clients work.
 - **Live switching** of telemetry on or off, and of its level, through the dynamic configuration file, with no restart.
@@ -135,8 +135,8 @@ Each `address=uri` pair is its own listener with its own connection pool. To ser
 
 ```
 mongodb-atlas-proxy -telemetry \
-  ":27016=${ATLAS_URI_1}" \
-  ":27017=${ATLAS_URI_2}"
+  ':27016=${ATLAS_URI_1}' \
+  ':27017=${ATLAS_URI_2}'
 ```
 
 with `label=atlas-1` and `label=atlas-2` in the two URIs. `-username` and `-password` apply to every cluster, so put credentials in each URI when the clusters have different users. With `-ping`, a cluster that cannot be reached at start-up stops the whole process.
@@ -149,14 +149,66 @@ The application connects to the proxy as it would to a `mongos`:
 mongodb://proxy-host:27016/app_0007?appName=app-0007
 ```
 
-- **Set `appName`.** It is how the proxy tells the apps apart. Drivers send it only if the app sets it. A connection with no `appName` is counted as `_unknown`. The name is claimed by the client and not proven, so treat it as a label and not as security.
+- **Set `appName`.** It is the app's (tenant's) name: it is how the proxy tells the apps apart. Drivers send it only if the app sets it. A connection with no `appName` is counted as `_unknown`, and everything that works per app (telemetry today, throttling when it is built) cannot tell such apps apart. The name is claimed by the client and not proven, so treat it as a label and not as security. See [Starting the proxy](#starting-the-proxy-with-and-without-authentication).
 - **Do not set `replicaSet=`.** A driver that is told to expect a replica set discards a `mongos`, and no request is ever sent. This matters because Atlas's own connection string contains `replicaSet=`, and `mongodb+srv` URIs add it from DNS.
 - **Do not set `loadBalanced=true`.** The handshake fails.
 - `directConnection=true`, `retryWrites`, `readPreference=...` and several hosts in the URI work.
 
+## Starting the proxy: with and without authentication
+
+The proxy starts in one of three ways. The first, with no authentication option, is the default and the way it has been used so far: it accepts every client that can reach its port.
+
+| | **Without authentication** (default) | **With logins** (SCRAM-SHA-256) | **With client certificates** |
+|---|---|---|---|
+| Start it with | `mongodb-atlas-proxy -telemetry -admin 127.0.0.1:9100 ':27016=${ATLAS_URI}'` | add `-auth-users users.json` | add `-tls-cert`, `-tls-key`, `-tls-client-ca` and `-auth-mtls` |
+| The app connects with | `mongodb://proxy-host:27016/app_0007?appName=app-0007` | `mongodb://app-0007:<password>@proxy-host:27016/app_0007?authMechanism=SCRAM-SHA-256&authSource=admin` | `mongodb://proxy-host:27016/app_0007?tls=true&tlsCAFile=ca.pem&tlsCertificateKeyFile=app-0007.pem` |
+| The proxy knows the app from | the `appName` the client sends (a claim), else the database name pattern, else `_unknown` | the user name (proven by the password) | the common name of the certificate (proven by the CA) |
+| Can an app act as another app? | **Yes**, by sending its `appName` | No | No |
+| `-enforce-db` (own databases only) | Not possible | Yes | Yes |
+| Where to bind | Inside a trusted network only: add `-allow-cidr` and a security group rule | same, plus TLS if the network is shared | TLS is required |
+
+Quote the `address=uri` argument with single quotes, as above. The proxy expands `${ATLAS_URI}` itself; with double quotes the shell would put the whole URI, password included, into the process list.
+
+### Without authentication: `appName` is the tenant name
+
+With no authentication the proxy has no other idea of who a client is. **The `appName` in the connection handshake is the tenant name.** Everything that works per app depends on it:
+
+| Feature | Needs to know the app? | If the app sends no `appName` |
+|---|---|---|
+| Connection multiplexing, cursor and transaction pinning, the `hello` reply | No | Works the same. |
+| Limits on clients (`-max-connections`, `-max-message-bytes`, `-allow-cidr` and so on) | No: they apply per listener and per source address | Work the same. |
+| **Per-app telemetry** (`/metrics`, `/status`, the NDJSON file, the event stream), switched on with `-telemetry` | **Yes** | All of the app's requests are counted as `_unknown`, together with those of every other app without a name. If `-app-db-pattern` is set and the app uses a database such as `app_0007`, the pattern names the app instead. |
+| StatsD `app` tag (`-statsd-app-tag`) | **Yes** | The tag is `app:_unknown` for all of them. |
+| **Throttling** (planned, not built yet) | **Yes** | It will use the same name: apps without one would share one limit and could not be given their own. |
+| `-enforce-db` | Needs authentication | `appName` is not enough: it is a claim anyone can make. |
+
+How the name is found: it is read from the `client.application.name` of the first handshake of each connection and kept for the life of that connection (a later handshake with another name changes it). If there is none, the proxy maps the database name with `-app-db-pattern` and `-app-db-template` (for example `^app_([0-9]+)$` and `app-$1`), but only while the connection has no name yet. A connection's first requests (the handshake, which names no app database) are therefore counted as `_unknown`, a handful per connection. If the pattern does not match either, the connection stays `_unknown`.
+
+To get per-app visibility without authentication:
+
+1. **Set `appName` in every app's connection string** (`?appName=app-0007`, or the driver's option). Drivers send it only if the app sets it.
+2. **Start the proxy with `-telemetry`** (and `-admin 127.0.0.1:9100` to read the numbers). Add `-app-db-pattern` as a fallback for apps you cannot change.
+3. **Look for `_unknown` in `/status`.** Requests counted there come from apps that sent no name.
+
+The name is a label, not proof: an app can send another app's name, and its requests are then counted for that app. This matters for throttling later, where one app could use up another app's allowance. Where that is not acceptable, use logins or client certificates.
+
+### With authentication
+
+Start the proxy with `-auth-users users.json` (logins) or with the TLS and client certificate options (certificates). The app name then comes from the login or the certificate, the `appName` the client sends is ignored, and requests before the login are counted as `_unknown`. The settings, the users file and the `hash-password` command are described in [Securing the listener](#securing-the-listener). Examples:
+
+```
+# logins: the users file holds one entry per app
+mongodb-atlas-proxy -telemetry -admin 127.0.0.1:9100 -auth-users users.json \
+  -enforce-db -app-db-pattern '^app_([0-9]+)$' -app-db-template 'app-$1' ':27016=${ATLAS_URI}'
+
+# client certificates: the common name of the certificate is the app name
+mongodb-atlas-proxy -telemetry -admin 127.0.0.1:9100 \
+  -tls-cert server.pem -tls-key server-key.pem -tls-client-ca clients-ca.pem -auth-mtls ':27016=${ATLAS_URI}'
+```
+
 ## Securing the listener
 
-By default the proxy accepts any client that can reach its port, and that client can use every database that the proxy's Atlas user can. Two groups of settings change that. The first group (limits) is on by default with generous values; the second (identity) is off until you configure it.
+By default the proxy accepts any client that can reach its port, and that client can use every database that the proxy's Atlas user can (see [Starting the proxy](#starting-the-proxy-with-and-without-authentication) for the ways to start it). Two groups of settings change that. The first group (limits) is on by default with generous values; the second (identity) is off until you configure it.
 
 ### Limits on clients
 
@@ -176,7 +228,7 @@ Every refusal is counted in `atlasproxy_rejected_total{reason}` on `/metrics` an
 ### TLS
 
 ```
-mongodb-atlas-proxy -tls-cert server.pem -tls-key server-key.pem ":27016=${ATLAS_URI}"
+mongodb-atlas-proxy -tls-cert server.pem -tls-key server-key.pem ':27016=${ATLAS_URI}'
 ```
 
 All listeners then speak TLS (1.2 or later). Clients connect with `tls=true` and trust the certificate's CA (`tlsCAFile`). The certificate is read at start-up; restart the proxy to change it. This is the TLS between the apps and the proxy; the connection from the proxy to Atlas is TLS already.
@@ -192,7 +244,7 @@ Without these settings the identity of an app is its `appName`, which any client
 read -rs PASSWORD; printf '%s' "$PASSWORD" | mongodb-atlas-proxy hash-password -user app-0007 -file users.json
 # add -databases a,b to give the app databases beyond the ones its name implies (see below)
 
-mongodb-atlas-proxy -auth-users users.json ":27016=${ATLAS_URI}"
+mongodb-atlas-proxy -auth-users users.json ':27016=${ATLAS_URI}'
 ```
 
 The app connects with `mongodb://app-0007:<password>@proxy-host:27016/app_0007?authMechanism=SCRAM-SHA-256&authSource=admin&appName=app-0007`. The users file is checked every 10 seconds and re-read when it changes, so adding an app needs no restart (a file that no longer parses is reported and the previous users stay in force). It is created with mode 0600; keep it that way. Only SCRAM-SHA-256 is offered (the `hello` reply lists it in `saslSupportedMechs`); a driver told to use SCRAM-SHA-1 or another mechanism is refused. An unknown user and a wrong password get the same answer, and a failed login is held for `-auth-fail-delay` (250 ms) and closes the connection after 5 failures.
@@ -200,7 +252,7 @@ The app connects with `mongodb://app-0007:<password>@proxy-host:27016/app_0007?a
 **Client certificates (mutual TLS).** The common name of the certificate is the app name:
 
 ```
-mongodb-atlas-proxy -tls-cert server.pem -tls-key server-key.pem -tls-client-ca clients-ca.pem -auth-mtls ":27016=${ATLAS_URI}"
+mongodb-atlas-proxy -tls-cert server.pem -tls-key server-key.pem -tls-client-ca clients-ca.pem -auth-mtls ':27016=${ATLAS_URI}'
 ```
 
 A client without a certificate signed by that CA cannot complete the TLS handshake. Apps need no password; certificate issue and rotation are yours to manage.
