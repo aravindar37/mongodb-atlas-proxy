@@ -80,3 +80,28 @@ func TestDynamicConfigCarriesTheThrottleLimits(t *testing.T) {
 	}
 	assert.NotNil(t, cfg.Telemetry, "the other parts are read as before")
 }
+
+func TestHonorReadPreferenceFlagAndClusterOverride(t *testing.T) {
+	f, err := os.CreateTemp("", "*.json")
+	assert.Nil(t, err)
+	defer func() { _ = os.Remove(f.Name()) }()
+	_, err = f.Write([]byte(`{"Clusters": {":1": {"ReadPreference": "honor"}, ":2": {"ReadPreference": "primary"}, ":3": {}}}`))
+	assert.Nil(t, err)
+	assert.Nil(t, f.Close())
+
+	d, err := NewDynamic(f.Name(), zap.NewNop())
+	assert.Nil(t, err)
+
+	// the flag is off: only a cluster that says "honor" honors it
+	assert.True(t, d.HonorReadPreference(":1"))
+	assert.False(t, d.HonorReadPreference(":2"))
+	assert.False(t, d.HonorReadPreference(":3"))
+	assert.False(t, d.HonorReadPreference("unknown"))
+
+	// the flag is on: only a cluster that says "primary" does not
+	d.SetHonorReadPreference(true)
+	assert.True(t, d.HonorReadPreference(":1"))
+	assert.False(t, d.HonorReadPreference(":2"))
+	assert.True(t, d.HonorReadPreference(":3"))
+	assert.True(t, d.HonorReadPreference("unknown"))
+}

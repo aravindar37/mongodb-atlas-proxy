@@ -60,6 +60,8 @@ type Config struct {
 
 	thrCfg throttle.Config
 	thr    *throttle.Manager
+
+	honorReads bool
 }
 
 // telemetryConfig holds the per-app telemetry and admin listener flags.
@@ -116,6 +118,7 @@ func (c *Config) Proxies(log *zap.Logger) (proxies []*proxy.Proxy, err error) {
 	if err != nil {
 		return nil, err
 	}
+	d.SetHonorReadPreference(c.honorReads)
 
 	mongos := make(map[string]*mongo.Mongo)
 	for _, client := range c.clients {
@@ -307,6 +310,7 @@ func parseFlags() (*Config, error) {
 	var maxApps int
 	var telSlowMs int
 	var telSample float64
+	var honorReads bool
 	flag.StringVar(&network, "network", "tcp4", "One of: tcp, tcp4, tcp6, unix or unixpacket")
 	flag.StringVar(&username, "username", "", "MongoDB username")
 	flag.StringVar(&password, "password", "", "MongoDB password")
@@ -330,6 +334,7 @@ func parseFlags() (*Config, error) {
 	flag.StringVar(&dbPattern, "app-db-pattern", "", "Regexp that maps a database name to an app when the client sent no appName (e.g. '^app_(\\d+)$')")
 	flag.StringVar(&dbTemplate, "app-db-template", "app-$1", "Template for the app name built from -app-db-pattern")
 	flag.BoolVar(&statsdAppTag, "statsd-app-tag", false, "Add an app:<name> tag to the StatsD metrics")
+	flag.BoolVar(&honorReads, "honor-read-preference", false, "Send a read that carries a read preference other than primary to a server that matches it (a secondary), instead of always to the primary. Per cluster address: \"ReadPreference\" in the dynamic file")
 	flag.IntVar(&maxApps, "max-apps", 2000, "Most distinct app names tracked per cluster; further names are counted as _overflow (0: no limit)")
 	sf.register()
 	tf.register()
@@ -439,6 +444,7 @@ func parseFlags() (*Config, error) {
 		tel:        tel,
 		sec:        sec,
 		thrCfg:     thrCfg,
+		honorReads: honorReads,
 	}, nil
 }
 

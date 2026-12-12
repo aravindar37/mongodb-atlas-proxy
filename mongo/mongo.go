@@ -10,6 +10,7 @@ import (
 	"net"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -40,7 +41,15 @@ type Mongo struct {
 
 	roundTripCtx    context.Context
 	roundTripCancel func()
+
+	localThreshold  time.Duration
+	primarySelector description.ServerSelector
+	selectors       sync.Map // *readpref.ReadPref -> description.ServerSelector
+	selectorsN      atomic.Int32
 }
+
+// defaultLocalThreshold is the driver's default: servers within this much of the fastest one are equally good.
+const defaultLocalThreshold = 15 * time.Millisecond
 
 // extractTopology reads the topology that the driver's client keeps in its unexported field "deployment". The proxy needs
 // it to choose servers and to read the topology's description, and the driver offers no public way to get it. A driver
@@ -52,7 +61,7 @@ func extractTopology(c *mongo.Client) (*topology.Topology, error) {
 
 func topologyOf(client interface{}) (*topology.Topology, error) {
 	v := reflect.ValueOf(client)
-	if v.Kind() != reflect.Ptr || v.IsNil() || v.Elem().Kind() != reflect.Struct {
+	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
 		return nil, fmt.Errorf("the driver's client is %T, not a pointer to a struct", client)
 	}
 	d := v.Elem().FieldByName("deployment")
@@ -113,7 +122,15 @@ func Connect(log *zap.Logger, sd *statsd.Client, opts *options.ClientOptions, pi
 		transactions:    newTransactionCache(),
 		roundTripCtx:    rtCtx,
 		roundTripCancel: rtCancel,
+		localThreshold:  defaultLocalThreshold,
 	}
+	if opts != nil && opts.LocalThreshold != nil { // localThresholdMS in the connection string
+		m.localThreshold = *opts.LocalThreshold
+	}
+	m.primarySelector = description.CompositeSelector([]description.ServerSelector{
+		description.ReadPrefSelector(readpref.Primary()), // ignored by sharded clusters
+		description.LatencySelector(m.localThreshold),
+	})
 	go m.cacheMonitor()
 
 	return &m, nil
@@ -221,8 +238,24 @@ func (m *Mongo) RoundTrip(msg *Message, tags []string) (_ *Message, err error) {
 	requestCursorID, _ := msg.Op.CursorID()
 	requestCommand, collection := msg.Op.CommandAndCollection()
 	transactionDetails := msg.Op.TransactionDetails()
-	server, err := m.selectServer(requestCursorID, collection, transactionDetails)
+	db := ""
+	if requestCursorID != 0 {
+		db = databaseOf(msg.Op)
+	}
+
+	// The read preference of the request, when the proxy is asked to honor it (a read on a secondary is never the default)
+	var rp *readpref.ReadPref
+	if msg.HonorReadPreference {
+		var rperr error
+		if rp, rperr = RouteReadPreference(msg.Op); rperr != nil {
+			return m.errorReply(msg, 2, "BadValue", rperr.Error())
+		}
+	}
+	server, err := m.selectServer(requestCursorID, db, collection, transactionDetails, rp)
 	if err != nil {
+		if rp != nil { // as a mongos does: the request is refused, the connection stays
+			return m.errorReply(msg, 133, "FailedToSatisfyReadPreference", fmt.Sprintf("Could not find host matching read preference %s: %v", rp, err))
+		}
 		return nil, err
 	}
 
@@ -281,9 +314,12 @@ func (m *Mongo) RoundTrip(msg *Message, tags []string) (_ *Message, err error) {
 
 	if responseCursorID, ok := op.CursorID(); ok {
 		if responseCursorID != 0 {
-			m.cursors.add(responseCursorID, collection, server)
+			if db == "" {
+				db = databaseOf(msg.Op)
+			}
+			m.cursors.add(responseCursorID, db, collection, server)
 		} else if requestCursorID != 0 {
-			m.cursors.remove(requestCursorID, collection)
+			m.cursors.remove(requestCursorID, db, collection)
 		}
 	}
 
@@ -304,7 +340,37 @@ func (m *Mongo) RoundTrip(msg *Message, tags []string) (_ *Message, err error) {
 	}, nil
 }
 
-func (m *Mongo) selectServer(requestCursorID int64, collection string, transDetails *TransactionDetails) (server driver.Server, err error) {
+// errorReply answers a request with a command error and fails it for telemetry; the connection to the app stays open.
+func (m *Mongo) errorReply(msg *Message, code int32, name, text string) (*Message, error) {
+	reply := NewErrorReply(msg.Op, code, name, text)
+	msg.Meta.Failed = true
+	msg.Meta.ErrCode = code
+	if reply == nil { // a legacy request that has no reply form
+		return nil, errors.New(text)
+	}
+	return reply, nil
+}
+
+// selectorFor returns the selector for a read preference; nil is the primary.
+func (m *Mongo) selectorFor(rp *readpref.ReadPref) description.ServerSelector {
+	if rp == nil {
+		return m.primarySelector
+	}
+	if v, ok := m.selectors.Load(rp); ok {
+		return v.(description.ServerSelector)
+	}
+	sel := description.CompositeSelector([]description.ServerSelector{description.ReadPrefSelector(rp), description.LatencySelector(m.localThreshold)})
+	// the preferences come from RouteReadPreference, which hands out one pointer for each distinct preference and keeps
+	// at most maxCachedReadPref of them; past that, a selector is built for the request and dropped with it
+	if m.selectorsN.Load() < maxCachedReadPref {
+		if _, loaded := m.selectors.LoadOrStore(rp, sel); !loaded {
+			m.selectorsN.Add(1)
+		}
+	}
+	return sel
+}
+
+func (m *Mongo) selectServer(requestCursorID int64, db, collection string, transDetails *TransactionDetails, rp *readpref.ReadPref) (server driver.Server, err error) {
 	defer func(start time.Time) {
 		_ = m.statsd.Timing("server_selection", time.Since(start), []string{fmt.Sprintf("success:%v", err == nil)}, 1)
 	}(time.Now())
@@ -319,19 +385,15 @@ func (m *Mongo) selectServer(requestCursorID int64, collection string, transDeta
 
 	// Search for pinned cursor then
 	if requestCursorID != 0 {
-		server, ok := m.cursors.peek(requestCursorID, collection)
+		server, ok := m.cursors.peek(requestCursorID, db, collection)
 		if ok {
 			m.log.Debug("Cached cursorID has been found", zap.Int64("cursor", requestCursorID), zap.String("collection", collection))
 			return server, nil
 		}
 	}
 
-	// Select a server
-	selector := description.CompositeSelector([]description.ServerSelector{
-		description.ReadPrefSelector(readpref.Primary()),   // ignored by sharded clusters
-		description.LatencySelector(15 * time.Millisecond), // default localThreshold for the client
-	})
-	return m.topology.SelectServer(m.roundTripCtx, selector)
+	// Select a server: by the read preference of the request, the primary when there is none
+	return m.topology.SelectServer(m.roundTripCtx, m.selectorFor(rp))
 }
 
 func (m *Mongo) checkoutConnection(server driver.Server) (conn driver.Connection, err error) {

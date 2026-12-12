@@ -40,6 +40,16 @@ jobs:
           report_paths: "gotestsum-report.xml"
           include_passed: true
 
+  replicaset:
+    # secondary reads, tags, cursors, failover and a step-down, against a three-node replica set in Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/replicaset/up.sh
+      - run: tools/replicaset/test.sh ./... -run Replica -count=1 -v
+      - if: failure()
+        run: docker logs rs1 --tail 50; docker logs rs2 --tail 50; docker logs rs3 --tail 50
+
   lint:
     runs-on: ubuntu-latest
     steps:

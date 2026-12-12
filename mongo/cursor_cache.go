@@ -29,23 +29,25 @@ func (c *cursorCache) count() int {
 	return c.c.Len()
 }
 
-func (c *cursorCache) peek(cursorID int64, collection string) (server driver.Server, ok bool) {
+func (c *cursorCache) peek(cursorID int64, db, collection string) (server driver.Server, ok bool) {
 
-	v, ok := c.c.Peek(buildKey(cursorID, collection))
+	v, ok := c.c.Peek(buildKey(cursorID, db, collection))
 	if !ok {
 		return
 	}
 	return v.(driver.Server), true
 }
 
-func (c *cursorCache) add(cursorID int64, collection string, server driver.Server) {
-	c.c.Add(buildKey(cursorID, collection), server)
+func (c *cursorCache) add(cursorID int64, db, collection string, server driver.Server) {
+	c.c.Add(buildKey(cursorID, db, collection), server)
 }
 
-func (c *cursorCache) remove(cursorID int64, collection string) {
-	c.c.Remove(buildKey(cursorID, collection))
+func (c *cursorCache) remove(cursorID int64, db, collection string) {
+	c.c.Remove(buildKey(cursorID, db, collection))
 }
 
-func buildKey(cursorID int64, collection string) string {
-	return fmt.Sprintf("%d-%s", cursorID, collection)
+// buildKey names a cursor. Cursor ids are only unique on one server, and with reads on secondaries a cluster has several;
+// two apps may also use the same collection name, so the database is part of the key.
+func buildKey(cursorID int64, db, collection string) string {
+	return fmt.Sprintf("%d-%s.%s", cursorID, db, collection)
 }

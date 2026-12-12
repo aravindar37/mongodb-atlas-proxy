@@ -16,7 +16,9 @@ A proxy for MongoDB Atlas that adds tenant (app) level observability for massive
 
 - **Per-app throttling.** A rate limit (token bucket) and a cap on operations running at once, for each app; an app over its limit waits a little or is refused with the same overload error that Atlas sends. It starts in observe mode, which only decides and counts. See [Throttling](#throttling).
 
-Not built yet (see [Status](#status)): reading from secondaries, sending each app's name on to Atlas, routing several clusters through one port.
+- **Reads from secondaries**, when an app asks for them (a read preference other than primary): the read goes to a server that matches it, a cursor stays on the server that opened it. Off until you switch it on. See [Reading from secondaries](#reading-from-secondaries).
+
+Not built yet (see [Status](#status)): sending each app's name on to Atlas, routing several clusters through one port.
 
 ## How it works
 
@@ -381,6 +383,40 @@ The newer drivers retry an overload error by themselves when it has both labels,
 * It limits requests, not the cost of one: a single slow query counts as one operation. `max_inflight` is what holds slow queries back.
 * The cost of a decision is about 0.1 µs of CPU and no allocation (measured on a laptop).
 
+## Reading from secondaries
+
+By default every request goes to the primary, even when an app asks to read from a secondary. With `-honor-read-preference` (or `"ReadPreference": "honor"` for one cluster in the dynamic file) the proxy sends a read to a server that matches the app's read preference, and the other members of the replica set (two of the three in Atlas) take part of the read load.
+
+```
+mongodb-atlas-proxy -honor-read-preference 0.0.0.0:27016="mongodb+srv://user:pass@cluster0.example.mongodb.net/?label=cluster-1" ...
+```
+
+An app asks for a secondary the way it does without the proxy, with `readPreference=secondary` (or `secondaryPreferred`, `primaryPreferred`, `nearest`) in its connection string or on a collection, and optionally tags and `maxStalenessSeconds`. The proxy presents itself as a `mongos`, so the driver adds `$readPreference` to the commands that are not meant for the primary, and the proxy reads it. Nothing in the app changes, and the message is forwarded as it came.
+
+| Request | Where it goes |
+|---|---|
+| `find`, `aggregate`, `count`, `distinct`, `listCollections`, `listIndexes`, `listDatabases`, `dbStats`, `collStats`, `explain` of one of the first four, with a read preference other than primary | A server that matches the preference (the driver's own selection by mode, tag sets and staleness; servers within `localThresholdMS` of the fastest are equal, default 15 ms, set it in the Atlas connection string) |
+| A `getMore` | The server that opened the cursor. The cursor is remembered by its id, its database and its collection, so two apps that use the same collection name never share one. |
+| Everything in a transaction, and the commands that start or end one | The primary (the transaction is pinned to the server of its first statement) |
+| Inserts, updates, deletes, `findAndModify`, index and collection commands, and any command that is not a plain read | The primary, whatever the app sent |
+| `aggregate` that ends in `$out` or `$merge` | The primary |
+| A read with `readConcern: linearizable` | The primary |
+| A read with `primary` or no read preference | The primary |
+
+What an app sees when something is wrong: an invalid read preference (unknown mode, `maxStalenessSeconds` below 90, malformed tags) is answered with `BadValue`; a preference that no server matches (for example a tag nobody has) is answered with `FailedToSatisfyReadPreference` after the server selection timeout. In both cases the connection stays open. A client can make the proxy keep at most 512 distinct tag or staleness combinations.
+
+**What to know before you switch it on**
+
+* **A secondary can be behind.** Reads from it can be stale, and an app that writes and reads right after may not see its own write unless it uses a causally consistent session. The proxy does not check replication lag itself; apps that care can set `maxStalenessSeconds` (90 or more), which the server selection honors.
+* **Few apps ask for secondaries.** Apps generated without a read preference never will; for them this switch changes nothing. Overriding an app's preference from the proxy (read routing by policy) is not built.
+* **More Atlas connections.** The proxy keeps a pool to every member it reads from, so connections to Atlas grow, up to the pool size per member (100 by default; `maxPoolSize` in the Atlas URI) and the cost of an idle pool is a few connections per server. Check the Atlas connection limit of your tier.
+* **Failover stays inside the proxy.** With `primaryPreferred` or `secondaryPreferred` an app keeps reading when the primary is down; writes wait for the new primary, and the retryable write of the driver is absorbed (tested: 2,000 writes through a step-down, none failed).
+* **It is visible.** The telemetry of each app counts requests by target (`primary`, `secondary`) in `/status` and in the telemetry windows, and the StatsD metrics have an `address` tag.
+
+Switch it on for one cluster first (`"ReadPreference": "honor"` in the dynamic file, which is read every 10 seconds), watch the `target` counts and the secondaries' load in Atlas, then turn it on for the others. `"ReadPreference": "primary"` for a cluster turns it off again at once, whatever the flag says.
+
+Tested against a three-node replica set (`tools/replicaset`): a `secondary` read ran only on secondaries (none on the primary), tags chose the tagged node, a cursor opened on a secondary finished there with `batchSize=1`, `primaryPreferred` was served by a secondary while there was no primary, and a step-down during 2,000 writes failed none of them.
+
 ## Per-app telemetry
 
 With `-telemetry`, the proxy counts operations and measures latency **per application**. It is off by default; when it is off the cost is one atomic load per request.
@@ -451,7 +487,9 @@ Passing a file or URL as `-dynamic` allows some configuration to change while th
 }
 ```
 
-This disables writes to the proxy served from address `:12345`, and redirects any traffic sent to `/var/tmp/cluster1.sock` to the proxy on `/var/tmp/cluster2.sock`, which is useful for minimal-downtime migrations between clusters.
+This disables writes to the proxy served from address `:12345`, and redirects any traffic sent to `/var/tmp/cluster1.sock` to the proxy on `/var/tmp/cluster2.sock`, which is useful for minimal-downtime migrations between clusters. A cluster can also carry `"ReadPreference": "honor"` or `"primary"`, which overrides `-honor-read-preference` for it (see [Reading from secondaries](#reading-from-secondaries)).
+
+The source of `-dynamic` is a file (a path or `file://`) or an `http://` or `https://` URL, read at most 8 MiB, every 10 seconds. Other sources that earlier versions accepted through go-getter (S3, GCS, git, archives) are refused; copy the file to the host or serve it over HTTPS. A password in the URL is sent as basic authentication and is not logged.
 
 ## StatsD
 
@@ -483,7 +521,7 @@ This is an early project. It is used in load tests against Atlas and has not bee
 | Connection pooling, cursor and transaction pinning, retryable writes, change streams, GridFS, bulk writes, sessions | Inherited from mongobetween. Checked with a differential test suite (the same operations with and without the proxy, results compared) against MongoDB 5.0, 8.0 and Atlas; that suite is not part of this repository |
 | Per-app telemetry and the admin listener | Done |
 | `isMaster` / `hello` with real wire versions | Done. The proxy answers them only when they are sent to the `admin` database, which is what drivers do. From another database (for example `db.hello()` in `mongosh`) they are forwarded and the real replica set reply is returned. |
-| Reading from secondaries | **Not built.** The proxy sends every request to the primary, even when the client asks for a secondary. |
+| Reading from secondaries | **Built, off by default** (`-honor-read-preference`): reads that ask for a secondary go to a matching server; see [Reading from secondaries](#reading-from-secondaries). Overriding the preference of an app that sends none is not built. |
 | Throttling of noisy apps | **Built**, in observe mode unless enforcement is switched on; see [Throttling](#throttling). One limiter per proxy process: with several proxies each has its own. |
 | Sending each app's name to Atlas | **Not built.** Atlas sees the `appName` in the proxy's own connection string, not the apps' names. |
 | Routing several clusters through one port by app name | **Not built.** Use one port per cluster. |
@@ -498,13 +536,17 @@ This is an early project. It is used in load tests against Atlas and has not bee
 make test
 ```
 
+The code builds with Go 1.26 (`go.mod` names the toolchain, so `go` fetches it when needed). `make lint` needs golangci-lint v2 built with that Go, and `make vuln` needs [`govulncheck`](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck); CI runs both, and the build fails when the code calls a function with a known vulnerability.
+
+The tests of secondary reads and failover need a real replica set. `tools/replicaset/up.sh` starts three MongoDB servers in Docker (one tagged `nodeType: ANALYTICS`, like an Atlas analytics node) and `tools/replicaset/test.sh` runs the tests in a container on their network; `tools/replicaset/down.sh` removes them. Without `MONGO_RS_URI` these tests are skipped, so `make test` is not affected.
+
 Some tests need three MongoDB servers reachable as `mongo1`, `mongo2` and `mongo3` on port 27017 (set `CI=true` to use those names; without it the tests use `localhost:27017`). CI runs them as service containers (see `.github/workflows/workflow.yaml`); `docker-compose.yml` starts the same three servers for use inside a Docker network.
 
 A few of the upstream tests depend on timing between the test client and the proxy's own start-up. The ones that failed at random with the unmodified upstream code are fixed here (see `NOTICE`). `TestProxyWithDynamicConfig` still fails very rarely (about 1 run in 60, with upstream's code as well) with a 30 second server selection timeout; re-run it if CI reports it.
 
 ### MongoDB API compatibility test
 
-[mongo-api-compatibility-test/](mongo-api-compatibility-test/) holds a suite of 157 cases that runs the same MongoDB driver calls directly against a server and through the proxy and compares answers, errors and database state, with its [report](mongo-api-compatibility-test/report/compatibility-report.md) ([HTML version](mongo-api-compatibility-test/report/compatibility-report.html)). It is a separate Go module and is not run by `make test` or CI. Result on Atlas 8.0.40: 156 cases identical, 1 documented difference (reads from secondaries are not routed). The runs were made before the rename; see its README.
+[mongo-api-compatibility-test/](mongo-api-compatibility-test/) holds a suite of 157 cases that runs the same MongoDB driver calls directly against a server and through the proxy and compares answers, errors and database state, with its [report](mongo-api-compatibility-test/report/compatibility-report.md) ([HTML version](mongo-api-compatibility-test/report/compatibility-report.html)). It is a separate Go module and is not run by `make test` or CI. Result on Atlas 8.0.40: 156 cases identical, 1 documented difference (reads from secondaries were not routed; they are since the `-honor-read-preference` flag). The runs were made before the rename; see its README.
 
 ## Relationship to mongobetween
 

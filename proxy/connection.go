@@ -545,6 +545,7 @@ func (c *connection) roundTrip(msg *mongo.Message, isMaster bool, tags []string)
 		return mongo.IsMasterResponseWith(msg.Op, client.Description(), c.sec.mechanisms())
 	}
 
+	msg.HonorReadPreference = c.dynamic.honorFor(dynamic)
 	return client.RoundTrip(msg, tags)
 }
 

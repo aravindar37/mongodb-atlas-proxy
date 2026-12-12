@@ -44,14 +44,15 @@ saying so. Changes:
   * proxy/dynamic.go, config/config.go, main.go: telemetry and admin flags, live switching of telemetry
     through the dynamic configuration file, telemetry start-up and shutdown.
   * Dockerfile, Makefile, go.mod, .github/workflows/workflow.yaml: new binary name; Go 1.21 in the
-    build and CI; Go language version 1.19.
+    build and CI (since the secondaryReads work: Go 1.26, read from go.mod); Go language version 1.26.
   * New package auth: SCRAM-SHA-256 login of clients (it uses github.com/xdg-go/scram, which the MongoDB Go
     driver also uses), a users file, and the rules that keep an app to its own databases. New files
     mongo/reply.go (error and document replies, the command document of a request), proxy/security.go
     (limits, TLS and identity settings) and config/security.go (their flags and the hash-password command).
   * proxy/connection.go, proxy/proxy.go: limits on message size, connections, source addresses and time;
     TLS; login and database rules; rate-limited logging of refusals and panics. proxy/dynamic.go: calls of
-    go-getter are serialized, since the library keeps shared state (a data race when two polls overlap).
+    go-getter were serialized, since the library keeps shared state (a data race when two polls overlap); go-getter
+    is gone now, see proxy/source.go below.
     mongo/ismaster.go: the hello reply can list the SASL mechanisms. telemetry/recorder.go, telemetry/admin.go:
     a cap on the number of app names and counters of refused connections and requests.
   * New package throttle: the per-app limiter (token buckets, a cap on operations running at once, observe,
@@ -72,5 +73,13 @@ saying so. Changes:
   * Added tests for the new code; the other upstream tests are kept.
   * New folder mongo-api-compatibility-test: a MongoDB API compatibility suite (a separate Go module), its
     results and reports. It is not part of mongobetween.
+  * proxy/source.go replaces go-getter: the dynamic configuration is read from a file, file://, http:// or https://
+    only, capped at 8 MiB (go-getter had published vulnerabilities and fetched from S3, GCS and git). The MongoDB Go
+    driver is 1.17.10 (was 1.14.0), the Go toolchain 1.26.12, and govulncheck runs in CI. mongo/mongo.go: reading the
+    driver's private "deployment" field is checked at start-up.
+  * New file mongo/readpref.go and changes in mongo/mongo.go, mongo/cursor_cache.go, proxy/connection.go,
+    proxy/dynamic.go, config/config.go: reads that carry a read preference other than primary go to a server that
+    matches it (-honor-read-preference, or "ReadPreference" per cluster in the dynamic file); the database is part of
+    the key of a cursor's server.
 
 The Apache License, Version 2.0 applies to the whole of this repository. See LICENSE.

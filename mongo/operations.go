@@ -21,6 +21,10 @@ type Message struct {
 
 	// Meta is filled in on a request message by Mongo.RoundTrip, for telemetry.
 	Meta RoundTripMeta
+
+	// HonorReadPreference makes RoundTrip send a read to a server that matches the read preference of the request
+	// instead of the primary. Set by the caller for each request.
+	HonorReadPreference bool
 }
 
 type TransactionDetails struct {
