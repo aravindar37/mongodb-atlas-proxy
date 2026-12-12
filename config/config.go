@@ -4,6 +4,7 @@
 package config
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -22,6 +23,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
+	"github.com/aravindar37/mongodb-atlas-proxy/auth"
 	"github.com/aravindar37/mongodb-atlas-proxy/mongo"
 	"github.com/aravindar37/mongodb-atlas-proxy/proxy"
 	"github.com/aravindar37/mongodb-atlas-proxy/telemetry"
@@ -50,6 +52,8 @@ type Config struct {
 	tel      telemetryConfig
 	recorder *telemetry.Recorder
 	mongos   map[string]*mongo.Mongo
+
+	sec *proxy.Security
 }
 
 // telemetryConfig holds the per-app telemetry and admin listener flags.
@@ -66,6 +70,7 @@ type telemetryConfig struct {
 	dbPattern    *regexp.Regexp
 	dbTemplate   string
 	statsdAppTag bool
+	maxApps      int
 }
 
 type client struct {
@@ -151,12 +156,31 @@ func (c *Config) Proxies(log *zap.Logger) (proxies []*proxy.Proxy, err error) {
 		}
 	}
 
+	if c.sec != nil {
+		if c.sec.Users != nil {
+			log.Info("Clients must log in", zap.String("mechanism", auth.Mechanism), zap.Int("users", c.sec.Users.Len()))
+			go c.sec.Users.Watch(make(chan struct{}), 10*time.Second, log) // for the life of the process
+		}
+		if c.sec.EnforceDB && c.sec.Policy.DBPattern == nil {
+			log.Warn("-enforce-db without -app-db-pattern: an app can use only the databases listed for its user")
+		}
+		if c.sec.TLS != nil {
+			log.Info("Listeners use TLS", zap.Bool("client_certificates", c.sec.TLS.ClientAuth == tls.RequireAndVerifyClientCert))
+		}
+		if c.sec.Users == nil && !c.sec.MTLSIdentity {
+			log.Warn("No client authentication: any client that can reach a listener can use every database of its cluster")
+		}
+	}
+
 	for _, client := range c.clients {
 		p, err := proxy.NewProxy(log, c.statsd, client.label, c.network, client.address, c.unlink, mongoLookup, d)
 		if err != nil {
 			return nil, err
 		}
 		p.SetTelemetry(tel)
+		if err := p.SetSecurity(c.sec); err != nil {
+			return nil, err
+		}
 		proxies = append(proxies, p)
 	}
 	return
@@ -169,7 +193,7 @@ func (c *Config) newRecorder(log *zap.Logger) (*telemetry.Recorder, error) {
 	if !t.enabled && t.adminAddr == "" {
 		return nil, nil
 	}
-	rec := telemetry.New(log, telemetry.Options{Enabled: t.enabled, Level: t.level, Window: t.window, SlowMs: t.slowMs, SampleRate: t.sample})
+	rec := telemetry.New(log, telemetry.Options{Enabled: t.enabled, Level: t.level, Window: t.window, SlowMs: t.slowMs, SampleRate: t.sample, MaxApps: t.maxApps})
 	if t.logSink {
 		rec.AddSink(telemetry.NewLogSink(log))
 	}
@@ -241,6 +265,8 @@ func parseFlags() (*Config, error) {
 	var telEnabled, telNoLog, statsdAppTag bool
 	var telLevel, telNDJSON, adminAddr, adminToken, dbPattern, dbTemplate string
 	var telWindow time.Duration
+	var sf securityFlags
+	var maxApps int
 	var telSlowMs int
 	var telSample float64
 	flag.StringVar(&network, "network", "tcp4", "One of: tcp, tcp4, tcp6, unix or unixpacket")
@@ -266,6 +292,8 @@ func parseFlags() (*Config, error) {
 	flag.StringVar(&dbPattern, "app-db-pattern", "", "Regexp that maps a database name to an app when the client sent no appName (e.g. '^app_(\\d+)$')")
 	flag.StringVar(&dbTemplate, "app-db-template", "app-$1", "Template for the app name built from -app-db-pattern")
 	flag.BoolVar(&statsdAppTag, "statsd-app-tag", false, "Add an app:<name> tag to the StatsD metrics")
+	flag.IntVar(&maxApps, "max-apps", 2000, "Most distinct app names tracked per cluster; further names are counted as _overflow (0: no limit)")
+	sf.register()
 
 	flag.Parse()
 
@@ -280,6 +308,8 @@ func parseFlags() (*Config, error) {
 	adminAddr = expandEnv(adminAddr)
 	adminToken = expandEnv(adminToken)
 	dbPattern = expandEnv(dbPattern)
+	sf.tlsCert, sf.tlsKey, sf.tlsClientCA = expandEnv(sf.tlsCert), expandEnv(sf.tlsKey), expandEnv(sf.tlsClientCA)
+	sf.usersFile, sf.allowCIDR = expandEnv(sf.usersFile), expandEnv(sf.allowCIDR)
 
 	level := zap.InfoLevel
 	if loglevel != "" {
@@ -294,7 +324,7 @@ func parseFlags() (*Config, error) {
 	}
 
 	tel := telemetryConfig{enabled: telEnabled, window: telWindow, ndjson: telNDJSON, logSink: !telNoLog, slowMs: telSlowMs, sample: telSample,
-		adminAddr: adminAddr, adminToken: adminToken, dbTemplate: dbTemplate, statsdAppTag: statsdAppTag}
+		adminAddr: adminAddr, adminToken: adminToken, dbTemplate: dbTemplate, statsdAppTag: statsdAppTag, maxApps: maxApps}
 	var err error
 	if tel.level, err = telemetry.ParseLevel(telLevel); err != nil {
 		return nil, err
@@ -303,6 +333,11 @@ func parseFlags() (*Config, error) {
 		if tel.dbPattern, err = regexp.Compile(dbPattern); err != nil {
 			return nil, fmt.Errorf("invalid -app-db-pattern: %v", err)
 		}
+	}
+
+	sec, err := sf.build(tel.dbPattern, tel.dbTemplate)
+	if err != nil {
+		return nil, err
 	}
 
 	addressMap := make(map[string]string)
@@ -359,6 +394,7 @@ func parseFlags() (*Config, error) {
 		logger:     loggerClient,
 		statsd:     statsdClient,
 		tel:        tel,
+		sec:        sec,
 	}, nil
 }
 

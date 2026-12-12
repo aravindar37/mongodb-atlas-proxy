@@ -45,6 +45,15 @@ saying so. Changes:
     through the dynamic configuration file, telemetry start-up and shutdown.
   * Dockerfile, Makefile, go.mod, .github/workflows/workflow.yaml: new binary name; Go 1.21 in the
     build and CI; Go language version 1.19.
+  * New package auth: SCRAM-SHA-256 login of clients (it uses github.com/xdg-go/scram, which the MongoDB Go
+    driver also uses), a users file, and the rules that keep an app to its own databases. New files
+    mongo/reply.go (error and document replies, the command document of a request), proxy/security.go
+    (limits, TLS and identity settings) and config/security.go (their flags and the hash-password command).
+  * proxy/connection.go, proxy/proxy.go: limits on message size, connections, source addresses and time;
+    TLS; login and database rules; rate-limited logging of refusals and panics. proxy/dynamic.go: calls of
+    go-getter are serialized, since the library keeps shared state (a data race when two polls overlap).
+    mongo/ismaster.go: the hello reply can list the SASL mechanisms. telemetry/recorder.go, telemetry/admin.go:
+    a cap on the number of app names and counters of refused connections and requests.
   * Not carried over: .codeflow.yml, Coinbase's internal repository policy file.
   * Replaced the deprecated io/ioutil package with io and os in proxy/dynamic.go, proxy/dynamic_test.go
     and proxy/proxy_test.go.

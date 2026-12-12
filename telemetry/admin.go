@@ -116,6 +116,10 @@ func (r *Recorder) WritePrometheus(w io.Writer) {
 	for _, a := range apps {
 		fmt.Fprintf(w, "atlasproxy_app_inflight{cluster=\"%s\",app=\"%s\"} %d\n", esc(a.cluster), esc(a.name), a.inflight.Load())
 	}
+	fmt.Fprint(w, "# HELP atlasproxy_rejected_total Connections and requests the proxy refused, by reason.\n# TYPE atlasproxy_rejected_total counter\n")
+	for i, name := range rejectReasons {
+		fmt.Fprintf(w, "atlasproxy_rejected_total{reason=\"%s\"} %d\n", name, r.rejected[i].Load())
+	}
 	fmt.Fprint(w, "# HELP atlasproxy_app_errors_total Failed operations, by app and MongoDB error code (-1 is a transport failure).\n# TYPE atlasproxy_app_errors_total counter\n")
 	for _, a := range apps {
 		a.errMu.Lock()
@@ -165,7 +169,13 @@ func (r *Recorder) Status() map[string]any {
 			"ops": ops, "docs": docs, "target": target, "classes": classes, "conns": a.conns.Load(), "inflight": a.inflight.Load(),
 			"bytes_in": a.bytesIn.Load(), "bytes_out": a.bytesOut.Load()})
 	}
-	return map[string]any{"enabled": r.enabled.Load(), "level": r.CurrentLevel().String(), "window_s": r.window.Seconds(),
+	rejected := map[string]int64{}
+	for i, name := range rejectReasons {
+		if n := r.rejected[i].Load(); n > 0 {
+			rejected[name] = n
+		}
+	}
+	return map[string]any{"rejected": rejected, "enabled": r.enabled.Load(), "level": r.CurrentLevel().String(), "window_s": r.window.Seconds(),
 		"dropped": r.Dropped.Load(), "stream_subscribers": r.hub.Subscribers(), "apps": apps}
 }
 

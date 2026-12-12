@@ -40,51 +40,81 @@ make docker       # starts three MongoDB servers for the tests, see "Testing"
 ```
 Usage: mongodb-atlas-proxy [OPTIONS] address1=uri1 [address2=uri2] ...
   -admin string
-        Address of the admin HTTP listener: /healthz /metrics /status /telemetry/stream (e.g. 127.0.0.1:9100)
+    	Address of the admin HTTP listener: /healthz /metrics /status /telemetry/stream (e.g. 127.0.0.1:9100)
   -admin-token string
-        Bearer token required by the admin listener (except /healthz)
+    	Bearer token required by the admin listener (except /healthz)
+  -allow-cidr string
+    	Comma separated source addresses or CIDR ranges that may connect (empty: any); not applied to unix sockets
   -app-db-pattern string
-        Regexp that maps a database name to an app when the client sent no appName (e.g. '^app_(\d+)$')
+    	Regexp that maps a database name to an app when the client sent no appName (e.g. '^app_(\d+)$')
   -app-db-template string
-        Template for the app name built from -app-db-pattern (default "app-$1")
+    	Template for the app name built from -app-db-pattern (default "app-$1")
+  -auth-fail-delay duration
+    	Delay before the reply to a failed login (default 250ms)
+  -auth-mtls
+    	Identify an app by the common name of its client certificate (needs -tls-client-ca)
+  -auth-users string
+    	Users file: clients must log in with SCRAM-SHA-256 as an app (see the hash-password command)
   -dynamic string
-        File or URL to query for dynamic configuration
+    	File or URL to query for dynamic configuration
   -enable-sdam-logging
-        Enable SDAM(Server Discovery And Monitoring) logging
+    	Enable SDAM(Server Discovery And Monitoring) logging
   -enable-sdam-metrics
-        Enable SDAM(Server Discovery And Monitoring) metrics
+    	Enable SDAM(Server Discovery And Monitoring) metrics
+  -enforce-db
+    	Let an authenticated app use only its own databases (-app-db-pattern, or the user's databases)
+  -idle-timeout duration
+    	Close a client connection that sends nothing for this long (0: never; pooled app connections idle for long)
   -loglevel string
-        One of: debug, info, warn, error, dpanic, panic, fatal (default "info")
+    	One of: debug, info, warn, error, dpanic, panic, fatal (default "info")
+  -max-apps int
+    	Most distinct app names tracked per cluster; further names are counted as _overflow (0: no limit) (default 2000)
+  -max-connections int
+    	Open client connections allowed per listener (0: no limit) (default 10000)
+  -max-connections-per-ip int
+    	Open client connections allowed per source address and listener (0: no limit)
+  -max-message-bytes int
+    	Largest wire message a client may send (MongoDB's own limit is 48000000) (default 48000000)
+  -message-timeout duration
+    	Time a client has to send the rest of a message once it started (0: no limit) (default 1m0s)
   -network string
-        One of: tcp, tcp4, tcp6, unix or unixpacket (default "tcp4")
+    	One of: tcp, tcp4, tcp6, unix or unixpacket (default "tcp4")
   -password string
-        MongoDB password
+    	MongoDB password
   -ping
-        Ping downstream MongoDB before listening
+    	Ping downstream MongoDB before listening
   -pretty
-        Pretty print logging
+    	Pretty print logging
   -statsd string
-        Statsd address (default "localhost:8125")
+    	Statsd address (default "localhost:8125")
   -statsd-app-tag
-        Add an app:<name> tag to the StatsD metrics
+    	Add an app:<name> tag to the StatsD metrics
   -telemetry
-        Collect per-app operation counts and latency (appName from the client handshake)
+    	Collect per-app operation counts and latency (appName from the client handshake)
   -telemetry-level string
-        One of: counts, latency, requests (requests also records errors, slow requests and a sample) (default "latency")
+    	One of: counts, latency, requests (requests also records errors, slow requests and a sample) (default "latency")
   -telemetry-ndjson string
-        Write telemetry records as NDJSON to this file ('-' for stdout)
+    	Write telemetry records as NDJSON to this file ('-' for stdout)
   -telemetry-no-log
-        Do not write telemetry records to the log
+    	Do not write telemetry records to the log
   -telemetry-sample float
-        With level requests: share of the other requests that are recorded (default 0.01)
+    	With level requests: share of the other requests that are recorded (default 0.01)
   -telemetry-slow-ms int
-        With level requests: always record requests slower than this many milliseconds (default 100)
+    	With level requests: always record requests slower than this many milliseconds (default 100)
   -telemetry-window duration
-        How often per-app telemetry records are written (default 10s)
+    	How often per-app telemetry records are written (default 10s)
+  -tls-cert string
+    	PEM certificate chain: makes the listeners speak TLS (with -tls-key)
+  -tls-client-ca string
+    	PEM file of the CA that signs client certificates: clients must present one
+  -tls-key string
+    	PEM private key of -tls-cert
   -unlink
-        Unlink existing unix sockets before listening
+    	Unlink existing unix sockets before listening
   -username string
-        MongoDB username
+    	MongoDB username
+  -write-timeout duration
+    	Time allowed to write one reply to a client (0: no limit) (default 1m0s)
 ```
 
 TCP socket example:
@@ -123,6 +153,79 @@ mongodb://proxy-host:27016/app_0007?appName=app-0007
 - **Do not set `replicaSet=`.** A driver that is told to expect a replica set discards a `mongos`, and no request is ever sent. This matters because Atlas's own connection string contains `replicaSet=`, and `mongodb+srv` URIs add it from DNS.
 - **Do not set `loadBalanced=true`.** The handshake fails.
 - `directConnection=true`, `retryWrites`, `readPreference=...` and several hosts in the URI work.
+
+## Securing the listener
+
+By default the proxy accepts any client that can reach its port, and that client can use every database that the proxy's Atlas user can. Two groups of settings change that. The first group (limits) is on by default with generous values; the second (identity) is off until you configure it.
+
+### Limits on clients
+
+| Flag | Default | What it does |
+|---|---|---|
+| `-max-message-bytes` | 48,000,000 | Closes a connection whose message announces a length outside 16 bytes to this limit. The check is made before any buffer is allocated, so a header that claims 2 GB costs nothing. 48,000,000 is the `maxMessageSizeBytes` the proxy already reports to clients. |
+| `-max-connections` | 10,000 | Open client connections per listener; more are closed at once. |
+| `-max-connections-per-ip` | 0 (no limit) | The same per source address. Leave it off when all apps connect from one host (a NAT, a load balancer or one machine). |
+| `-allow-cidr` | empty (any) | Source addresses or ranges that may connect, for example `192.0.2.10,198.51.100.0/24`. Not applied to unix sockets. |
+| `-message-timeout` | 1m | Time a client has to send the rest of a message once it started. Applied to messages above 4 KiB, where a stalled client could hold a noticeable buffer. |
+| `-idle-timeout` | 0 (never) | Closes a connection that sends nothing for this long. Leave it off or set it well above how long your apps keep idle pooled connections (a driver whose idle connection is closed by the proxy sees a network error on its next request and re-opens its pool). |
+| `-write-timeout` | 1m | Time allowed to write one reply (above 4 KiB) to a client that does not read it. |
+| `-max-apps` | 2000 | Most distinct app names tracked per cluster. A client that invents names no longer makes memory and metrics grow without limit: the extra names are counted as `_overflow`. App names are cut to 128 bytes. |
+
+Every refusal is counted in `atlasproxy_rejected_total{reason}` on `/metrics` and under `rejected` on `/status` (reasons: `not_allowed`, `max_connections`, `max_conns_per_ip`, `message_size`, `message_timeout`, `idle_timeout`, `tls_handshake`, `auth_failed`, `unauthorized`, `db_denied`, `max_apps`). Warnings about refusals and panics are logged at most a few times per interval.
+
+### TLS
+
+```
+mongodb-atlas-proxy -tls-cert server.pem -tls-key server-key.pem ":27016=${ATLAS_URI}"
+```
+
+All listeners then speak TLS (1.2 or later). Clients connect with `tls=true` and trust the certificate's CA (`tlsCAFile`). The certificate is read at start-up; restart the proxy to change it. This is the TLS between the apps and the proxy; the connection from the proxy to Atlas is TLS already.
+
+### Who is who: authenticated identity
+
+Without these settings the identity of an app is its `appName`, which any client can claim. With them the proxy decides who a connection is, and nothing the client says changes it. Choose one (or both):
+
+**Login with a user name and password (SCRAM-SHA-256).** Each app is a user named like the app, for example `app-0007`. Passwords are never stored: the users file holds the salted keys SCRAM needs (the same data MongoDB keeps).
+
+```
+# create or replace an app's entry; the password is read from standard input, not from the command line
+read -rs PASSWORD; printf '%s' "$PASSWORD" | mongodb-atlas-proxy hash-password -user app-0007 -file users.json
+# add -databases a,b to give the app databases beyond the ones its name implies (see below)
+
+mongodb-atlas-proxy -auth-users users.json ":27016=${ATLAS_URI}"
+```
+
+The app connects with `mongodb://app-0007:<password>@proxy-host:27016/app_0007?authMechanism=SCRAM-SHA-256&authSource=admin&appName=app-0007`. The users file is checked every 10 seconds and re-read when it changes, so adding an app needs no restart (a file that no longer parses is reported and the previous users stay in force). It is created with mode 0600; keep it that way. Only SCRAM-SHA-256 is offered (the `hello` reply lists it in `saslSupportedMechs`); a driver told to use SCRAM-SHA-1 or another mechanism is refused. An unknown user and a wrong password get the same answer, and a failed login is held for `-auth-fail-delay` (250 ms) and closes the connection after 5 failures.
+
+**Client certificates (mutual TLS).** The common name of the certificate is the app name:
+
+```
+mongodb-atlas-proxy -tls-cert server.pem -tls-key server-key.pem -tls-client-ca clients-ca.pem -auth-mtls ":27016=${ATLAS_URI}"
+```
+
+A client without a certificate signed by that CA cannot complete the TLS handshake. Apps need no password; certificate issue and rotation are yours to manage.
+
+Until a connection has an identity it is counted as `_unknown` in telemetry, and it may send only the handshake (`hello`, `isMaster`) and `ping`; any other command gets error 13 (`Unauthorized`). After login the `appName` is ignored, and telemetry and logs use the identity.
+
+### Keeping an app to its own databases (`-enforce-db`)
+
+An authenticated app can by default still use every database. With `-enforce-db` it can use only:
+
+* the databases it owns: those that `-app-db-pattern` maps to its name (`-app-db-pattern '^app_([0-9]+)$' -app-db-template 'app-$1'` makes `app_0007` belong to `app-0007`), and those listed for its user (`hash-password -databases`);
+* on the `admin` database, only what drivers need: `hello`, `isMaster`, `ping`, `endSessions`, `commitTransaction`, `abortTransaction`, `buildInfo` and the login commands.
+
+Always refused, on every database: `listDatabases` and the user and role commands (`createUser`, `usersInfo`, `grantRolesToUser` and so on). An `aggregate` is refused when a `$out`, `$merge`, `$lookup`, `$graphLookup` or `$unionWith` stage, also inside `$lookup`, `$unionWith` or `$facet` sub-pipelines, names another database; so is a `mapReduce` that writes to another database. Stages that the proxy does not know are not checked. A refused request gets error 13 and is counted under `db_denied`.
+
+`-enforce-db` needs `-auth-users` or `-auth-mtls`. Without `-app-db-pattern`, an app can use only the databases listed for its user.
+
+### What this does not do
+
+* It is not a replacement for network controls. Keep the port inside a trusted network and restrict the security group; `-allow-cidr` is a second check, not the first.
+* The proxy still connects to Atlas with one user. Authentication tells apps apart at the proxy; Atlas does not see the app.
+* Passwords and certificates are not rotated for you, and the TLS certificate and the client CA are read at start-up.
+* A request that asks for no reply (an unacknowledged write) that is refused cannot be answered, so the connection is closed.
+* Speculative authentication in the first `hello` is not used; drivers fall back to the normal login, which costs one extra round trip per new connection.
+* Cost: the checks add about half a microsecond to a request, and a TLS handshake about a quarter of a millisecond of CPU on the proxy per new connection, measured on a laptop. A longer measurement on the proxy host has not been made.
 
 ## Per-app telemetry
 
@@ -230,7 +333,7 @@ This is an early project. It is used in load tests against Atlas and has not bee
 | Throttling of noisy apps | **Not built.** |
 | Sending each app's name to Atlas | **Not built.** Atlas sees the `appName` in the proxy's own connection string, not the apps' names. |
 | Routing several clusters through one port by app name | **Not built.** Use one port per cluster. |
-| Client authentication and TLS on the listener | **Not built.** The proxy accepts plain connections and holds the Atlas credentials itself. Run it only inside a trusted network. |
+| Client authentication and TLS on the listener | **Built, off by default**: SCRAM-SHA-256 logins or client certificates, per-app database rules and listener limits; see [Securing the listener](#securing-the-listener). Without these flags the proxy accepts plain connections and holds the Atlas credentials itself, so run it only inside a trusted network. |
 | `replicaSet=` and `loadBalanced=true` in client connection strings | Not supported, see above |
 
 **Sizing.** In a local test with 300 client connections (a mix of reads, inserts and updates against a local MongoDB, without TLS), the proxy used about 0.45 of a CPU core and 62 MB of memory at 2,400 requests per second, and 1.1 cores at 9,000 requests per second. Eight concurrent scans of a 300 MB collection with 16 MB batches took the process to 290 MB: memory follows the number of large replies in flight. These are indicative figures from one laptop, not guarantees. A starting point for a deployment is 2 vCPU and 4 GiB per instance, with at least two instances behind a load balancer.

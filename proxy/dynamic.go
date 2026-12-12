@@ -16,6 +16,8 @@ import (
 	"go.uber.org/zap"
 )
 
+var getterMu sync.Mutex
+
 type Dynamic struct {
 	config   *DynamicClusters
 	mutex    sync.RWMutex
@@ -124,7 +126,11 @@ func (d *Dynamic) poll(url string, log *zap.Logger) error {
 		Pwd:  pwd,
 		Mode: getter.ClientModeFile,
 	}
-	if err := client.Get(); err != nil {
+	// go-getter keeps shared state that Client.Get writes, so concurrent polls (several Dynamic values, as in tests) are serialized
+	getterMu.Lock()
+	err = client.Get()
+	getterMu.Unlock()
+	if err != nil {
 		return err
 	}
 

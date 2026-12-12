@@ -57,7 +57,30 @@ type Options struct {
 	Window     time.Duration // default 10s
 	SlowMs     int           // level requests: always record requests slower than this
 	SampleRate float64       // level requests: share of the other requests that are recorded
+	MaxApps    int           // most distinct app names tracked per cluster (0: no limit); the rest are counted as OverflowApp
 }
+
+// OverflowApp is the app name used for requests of the apps that do not fit under Options.MaxApps, so that a client
+// that invents names cannot make the recorder (and the metrics) grow without limit.
+const OverflowApp = "_overflow"
+
+// Rejection reasons counted by Recorder.Reject.
+const (
+	RejectNotAllowed   = "not_allowed"     // source address outside the allow-list
+	RejectMaxConns     = "max_connections" // listener connection limit reached
+	RejectMaxConnsIP   = "max_conns_per_ip"
+	RejectMessageSize  = "message_size" // length header outside the allowed range
+	RejectTLS          = "tls_handshake"
+	RejectAuthFailed   = "auth_failed"
+	RejectUnauthorized = "unauthorized" // a command before authentication
+	RejectDBDenied     = "db_denied"    // a command on a database the app does not own
+	RejectIdleTimeout  = "idle_timeout" // connection closed after the idle timeout
+	RejectMsgTimeout   = "message_timeout"
+	RejectMaxApps      = "max_apps" // an app name beyond the limit, counted as OverflowApp
+)
+
+var rejectReasons = [...]string{RejectNotAllowed, RejectMaxConns, RejectMaxConnsIP, RejectMessageSize, RejectTLS, RejectAuthFailed,
+	RejectUnauthorized, RejectDBDenied, RejectIdleTimeout, RejectMsgTimeout, RejectMaxApps}
 
 // Obs is one finished request.
 type Obs struct {
@@ -82,8 +105,12 @@ type Recorder struct {
 	seq     atomic.Uint64
 	window  time.Duration
 
-	mu   sync.RWMutex
-	apps map[string]*App
+	mu      sync.RWMutex
+	apps    map[string]*App
+	maxApps int
+	perCl   map[string]int // apps per cluster, for maxApps
+
+	rejected [len(rejectReasons)]atomic.Int64 // by rejectReasons
 
 	sinks  []Sink
 	hub    *Hub
@@ -100,12 +127,14 @@ func New(log *zap.Logger, o Options) *Recorder {
 		o.Window = 10 * time.Second
 	}
 	r := &Recorder{
-		log:    log,
-		window: o.Window,
-		apps:   make(map[string]*App),
-		hub:    NewHub(),
-		events: make(chan []byte, 2048),
-		stop:   make(chan struct{}),
+		log:     log,
+		window:  o.Window,
+		apps:    make(map[string]*App),
+		perCl:   make(map[string]int),
+		maxApps: o.MaxApps,
+		hub:     NewHub(),
+		events:  make(chan []byte, 2048),
+		stop:    make(chan struct{}),
 	}
 	r.enabled.Store(o.Enabled)
 	r.level.Store(int32(o.Level))
@@ -148,10 +177,40 @@ func (r *Recorder) App(cluster, name string) *App {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if a = r.apps[key]; a == nil {
+		if r.maxApps > 0 && r.perCl[cluster] >= r.maxApps && name != OverflowApp {
+			// too many names: count the request under one shared name (created even when the limit is reached)
+			okey := cluster + "\x00" + OverflowApp
+			if a = r.apps[okey]; a == nil {
+				a = &App{cluster: cluster, name: OverflowApp}
+				r.apps[okey] = a
+			}
+			r.rejected[rejectIndex(RejectMaxApps)].Add(1)
+			return a
+		}
 		a = &App{cluster: cluster, name: name}
 		r.apps[key] = a
+		r.perCl[cluster]++
 	}
 	return a
+}
+
+// Reject counts a rejected connection or request by reason (one of the Reject constants).
+func (r *Recorder) Reject(reason string) {
+	if r == nil {
+		return
+	}
+	if i := rejectIndex(reason); i >= 0 {
+		r.rejected[i].Add(1)
+	}
+}
+
+func rejectIndex(reason string) int {
+	for i, n := range rejectReasons {
+		if n == reason {
+			return i
+		}
+	}
+	return -1
 }
 
 func (r *Recorder) listApps() []*App {
