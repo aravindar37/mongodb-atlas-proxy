@@ -320,7 +320,7 @@ func parseFlags() (*Config, error) {
 	flag.StringVar(&network, "network", "tcp4", "One of: tcp, tcp4, tcp6, unix or unixpacket")
 	flag.StringVar(&username, "username", "", "MongoDB username")
 	flag.StringVar(&password, "password", "", "MongoDB password")
-	flag.StringVar(&stats, "statsd", defaultStatsdAddress, "Statsd address")
+	flag.StringVar(&stats, "statsd", defaultStatsdAddress, "Statsd address, or \"off\" to send no StatsD metrics (the proxy sends about six UDP packets per request otherwise, to nobody if no agent listens)")
 	flag.BoolVar(&unlink, "unlink", false, "Unlink existing unix sockets before listening")
 	flag.BoolVar(&ping, "ping", false, "Ping downstream MongoDB before listening")
 	flag.BoolVar(&pretty, "pretty", false, "Pretty print logging")
@@ -433,9 +433,12 @@ func parseFlags() (*Config, error) {
 	}
 
 	loggerClient := newLogger(level, pretty)
-	statsdClient, err := newStatsdClientInit(stats)
-	if err != nil {
-		return nil, err
+	var statsdClient *statsd.Client // nil sends nothing: the client's methods return an error that the proxy ignores
+	if s := strings.ToLower(strings.TrimSpace(stats)); s != "off" && s != "none" {
+		var serr error
+		if statsdClient, serr = newStatsdClientInit(stats); serr != nil {
+			return nil, serr
+		}
 	}
 
 	var clients []client

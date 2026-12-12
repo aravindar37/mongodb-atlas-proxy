@@ -64,3 +64,12 @@ func TestRetentionAndPollFlagsAreChecked(t *testing.T) {
 		assert.NotNil(t, err, "%v", args)
 	}
 }
+
+func TestStatsdCanBeSwitchedOff(t *testing.T) {
+	c, err := parseWith(t, "-statsd", "off", tuningCluster)
+	assert.Nil(t, err)
+	assert.Nil(t, c.statsd, "no client: nothing is sent")
+	c, err = parseWith(t, tuningCluster)
+	assert.Nil(t, err)
+	assert.NotNil(t, c.statsd)
+}
