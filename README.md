@@ -403,11 +403,14 @@ The codes are those a MongoDB server or mongos sends in the same situation, beca
 | No cluster is configured for the address (`RedirectTo` names an address that has none) | 1 | `InternalError` | none | raises it |
 | The proxy is shutting down | 91 | `ShutdownInProgress` | `RetryableWriteError` | retries once |
 | No server of the cluster can be selected (no primary during a failover, cluster unreachable) | 6 | `HostUnreachable` | `RetryableWriteError` | retries once |
-| No connection to the chosen server can be checked out | 6 | `HostUnreachable` | `RetryableWriteError` | retries once |
+| No connection to the chosen server can be checked out (the connection could not be made) | 6 | `HostUnreachable` | `RetryableWriteError` | retries once |
+| The request waited for a pooled connection for the whole server selection timeout (the pool is full) | 50 | `MaxTimeMSExpired` | none | raises it; a retry would only queue again |
 | The connection to Atlas broke while the request was on it | 9001 | `SocketException` | `RetryableWriteError` | retries once (a retried write is safe with `retryWrites`) |
 | Anything else that is a fault of the proxy | 1 | `InternalError` | none | raises it |
 
 Inside a transaction a retryable failure carries `TransientTransactionError` instead (the app retries the transaction), and a `commitTransaction` that may have reached Atlas carries `UnknownTransactionCommitResult`. No failure carries `SystemOverloadedError`: that is the label of a throttling refusal ([Throttling](#throttling)), and it is kept for that. The messages are fixed and generic; the cause (host names, addresses) goes to the log and not to the app.
+
+**The timeout.** Choosing a server and then waiting for a pooled connection share one deadline, `serverSelectionTimeoutMS` of the Atlas URI, which is **30 seconds** when the URI does not set it (the default of every MongoDB driver; the proxy sets it explicitly). Before, only the choice of a server was bounded and a request could wait for a connection without limit. When the pool is saturated, set a shorter one in the URI (for example `serverSelectionTimeoutMS=5000`, the limit an app's own driver or HTTP layer usually has) so that requests that nobody waits for any more stop queueing. The pool size is `maxPoolSize` of the same URI (default 100).
 
 A read with a read preference that no server matches, and an invalid read preference, are answered the same way (`FailedToSatisfyReadPreference`, `BadValue`; see [Reading from secondaries](#reading-from-secondaries)). In the per-app telemetry these requests are counted as errors with their code, and the target `local` for the first two rows.
 
@@ -553,7 +556,7 @@ This is an early project. It is used in load tests against Atlas and has not bee
 | `isMaster` / `hello` with real wire versions | Done. The proxy answers them only when they are sent to the `admin` database, which is what drivers do. From another database (for example `db.hello()` in `mongosh`) they are forwarded and the real replica set reply is returned. |
 | Reading from secondaries | **Built, on by default** (`-honor-read-preference=false` turns it off): reads that ask for a secondary go to a matching server; see [Reading from secondaries](#reading-from-secondaries). Overriding the preference of an app that sends none is not built. |
 | Throttling of noisy apps | **Built**, in observe mode unless enforcement is switched on; see [Throttling](#throttling). One limiter per proxy process: with several proxies each has its own. |
-| Error replies for the proxy's own failures | **Built**: disabled writes, no cluster for an address, shutdown, no server, no connection and a broken upstream connection get an error reply and the connection stays open; see [When the proxy itself fails](#when-the-proxy-itself-fails). The checkout has no timeout of its own yet. |
+| Error replies for the proxy's own failures | **Built**: disabled writes, no cluster for an address, shutdown, no server, no connection and a broken upstream connection get an error reply and the connection stays open; see [When the proxy itself fails](#when-the-proxy-itself-fails). A request that waits for a pooled connection is bounded by `serverSelectionTimeoutMS` (30 s by default). It is not yet cancelled when the client disconnects. |
 | Sending each app's name to Atlas | **Not built.** Atlas sees the `appName` in the proxy's own connection string, not the apps' names. |
 | Routing several clusters through one port by app name | **Not built.** Use one port per cluster. |
 | Client authentication and TLS on the listener | **Built, off by default**: SCRAM-SHA-256 logins or client certificates, per-app database rules and listener limits; see [Securing the listener](#securing-the-listener). Without these flags the proxy accepts plain connections and holds the Atlas credentials itself, so run it only inside a trusted network. |

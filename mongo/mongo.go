@@ -42,11 +42,18 @@ type Mongo struct {
 	roundTripCtx    context.Context
 	roundTripCancel func()
 
-	localThreshold  time.Duration
-	primarySelector description.ServerSelector
-	selectors       sync.Map // *readpref.ReadPref -> description.ServerSelector
-	selectorsN      atomic.Int32
+	localThreshold   time.Duration
+	selectionTimeout time.Duration // server selection and the wait for a pooled connection, together, for one request
+	primarySelector  description.ServerSelector
+	selectors        sync.Map // *readpref.ReadPref -> description.ServerSelector
+	selectorsN       atomic.Int32
 }
+
+// DefaultServerSelectionTimeout is the default of every MongoDB driver (serverSelectionTimeoutMS, 30 seconds). The proxy
+// sets it explicitly when the connection string has none, so that it does not depend on the driver's version, and applies
+// it to the whole of one request's way to a connection: choosing a server and then waiting for a pooled connection. Before,
+// only the choice of a server was bounded; a request could wait for a connection without limit.
+const DefaultServerSelectionTimeout = 30 * time.Second
 
 // defaultLocalThreshold is the driver's default: servers within this much of the fastest one are equally good.
 const defaultLocalThreshold = 15 * time.Millisecond
@@ -89,7 +96,13 @@ func Connect(log *zap.Logger, sd *statsd.Client, opts *options.ClientOptions, pi
 	defer cancel()
 
 	var err error
-	log.Info("Connect")
+	if opts == nil {
+		opts = options.Client()
+	}
+	if opts.ServerSelectionTimeout == nil { // serverSelectionTimeoutMS in the connection string wins
+		opts.SetServerSelectionTimeout(DefaultServerSelectionTimeout)
+	}
+	log.Info("Connect", zap.Duration("server_selection_timeout", *opts.ServerSelectionTimeout))
 	c, err := mongo.Connect(ctx, opts)
 	if err != nil {
 		return nil, err
@@ -123,6 +136,8 @@ func Connect(log *zap.Logger, sd *statsd.Client, opts *options.ClientOptions, pi
 		roundTripCtx:    rtCtx,
 		roundTripCancel: rtCancel,
 		localThreshold:  defaultLocalThreshold,
+
+		selectionTimeout: *opts.ServerSelectionTimeout,
 	}
 	if opts != nil && opts.LocalThreshold != nil { // localThresholdMS in the connection string
 		m.localThreshold = *opts.LocalThreshold
@@ -173,6 +188,9 @@ func (m *Mongo) cacheMonitor() {
 		time.Sleep(1 * time.Second)
 	}
 }
+
+// SelectionTimeout is how long a request may take to get to a connection: server selection and the wait in the pool.
+func (m *Mongo) SelectionTimeout() time.Duration { return m.selectionTimeout }
 
 func (m *Mongo) Close() {
 	m.mu.Lock()
@@ -251,7 +269,11 @@ func (m *Mongo) RoundTrip(msg *Message, tags []string) (_ *Message, err error) {
 			return m.errorReply(msg, 2, "BadValue", rperr.Error())
 		}
 	}
-	server, err := m.selectServer(requestCursorID, db, collection, transactionDetails, rp)
+	// One deadline for the way to a connection: server selection and the wait in the pool's queue
+	ctx, cancel := context.WithTimeout(m.roundTripCtx, m.selectionTimeout)
+	defer cancel()
+
+	server, err := m.selectServer(ctx, requestCursorID, db, collection, transactionDetails, rp)
 	if err != nil {
 		if rp != nil { // as a mongos does: the request is refused, the connection stays
 			return m.errorReply(msg, 133, "FailedToSatisfyReadPreference", fmt.Sprintf("Could not find host matching read preference %s: %v", rp, err))
@@ -259,7 +281,7 @@ func (m *Mongo) RoundTrip(msg *Message, tags []string) (_ *Message, err error) {
 		return nil, NoServerFailure(err)
 	}
 
-	conn, err := m.checkoutConnection(server)
+	conn, err := m.checkoutConnection(ctx, server)
 	if err != nil {
 		return nil, CheckoutFailure(err)
 	}
@@ -370,7 +392,7 @@ func (m *Mongo) selectorFor(rp *readpref.ReadPref) description.ServerSelector {
 	return sel
 }
 
-func (m *Mongo) selectServer(requestCursorID int64, db, collection string, transDetails *TransactionDetails, rp *readpref.ReadPref) (server driver.Server, err error) {
+func (m *Mongo) selectServer(ctx context.Context, requestCursorID int64, db, collection string, transDetails *TransactionDetails, rp *readpref.ReadPref) (server driver.Server, err error) {
 	defer func(start time.Time) {
 		_ = m.statsd.Timing("server_selection", time.Since(start), []string{fmt.Sprintf("success:%v", err == nil)}, 1)
 	}(time.Now())
@@ -393,10 +415,10 @@ func (m *Mongo) selectServer(requestCursorID int64, db, collection string, trans
 	}
 
 	// Select a server: by the read preference of the request, the primary when there is none
-	return m.topology.SelectServer(m.roundTripCtx, m.selectorFor(rp))
+	return m.topology.SelectServer(ctx, m.selectorFor(rp))
 }
 
-func (m *Mongo) checkoutConnection(server driver.Server) (conn driver.Connection, err error) {
+func (m *Mongo) checkoutConnection(ctx context.Context, server driver.Server) (conn driver.Connection, err error) {
 	defer func(start time.Time) {
 		addr := ""
 		if conn != nil {
@@ -408,7 +430,7 @@ func (m *Mongo) checkoutConnection(server driver.Server) (conn driver.Connection
 		}, 1)
 	}(time.Now())
 
-	conn, err = server.Connection(m.roundTripCtx)
+	conn, err = server.Connection(ctx)
 	if err != nil {
 		return nil, err
 	}

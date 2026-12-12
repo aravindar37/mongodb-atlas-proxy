@@ -239,3 +239,50 @@ func TestUnacknowledgedWriteFailureClosesTheConnection(t *testing.T) {
 	assert.Nil(t, err)
 	assert.True(t, closedByPeer(c, 5*time.Second))
 }
+
+func TestServerSelectionTimeoutDefaultsToTheDriversAndComesFromTheURI(t *testing.T) {
+	assert.Equal(t, 30*time.Second, mdbap.DefaultServerSelectionTimeout, "the default of every MongoDB driver")
+	assert.Equal(t, 30*time.Second, connectUpstream(t, upstreamURI()).SelectionTimeout(), "set when the URI has none")
+	assert.Equal(t, 750*time.Millisecond, connectUpstream(t, upstreamURI()+"?serverSelectionTimeoutMS=750").SelectionTimeout(), "the URI wins")
+}
+
+// A request that waits for a pooled connection longer than the server selection timeout is answered with a timeout
+// and the connection of the app stays open; before, it waited without limit.
+func TestWaitForAPooledConnectionIsBounded(t *testing.T) {
+	// a one-connection pool, and a document for $where to sleep on
+	up := connectUpstream(t, upstreamURI()+"?maxPoolSize=1&minPoolSize=0&serverSelectionTimeoutMS=400")
+	seed := setupClient(t, "localhost", 27017)
+	defer func() { _ = seed.Disconnect(ctx) }()
+	_, err := seed.Database("test").Collection("failure_test").InsertOne(ctx, bson.D{{Key: "a", Value: 1}})
+	assert.Nil(t, err)
+	port := startFailureProxy(t, nil, func(int) *mdbap.Mongo { return up })
+
+	slow := bson.D{{Key: "find", Value: "failure_test"}, {Key: "filter", Value: bson.D{{Key: "$where", Value: "sleep(2500) || true"}}}, {Key: "$db", Value: "test"}}
+	busy := rawConn(t, port)
+	_, err = busy.Write(rawMsg(1, 0, slow)) // holds the only connection for 2.5 s
+	assert.Nil(t, err)
+	time.Sleep(300 * time.Millisecond)
+
+	waiter := rawConn(t, port)
+	for i := int32(1); i <= 2; i++ {
+		t0 := time.Now()
+		_, err = waiter.Write(rawMsg(i, 0, findCmd()))
+		assert.Nil(t, err)
+		m, err := readReply(t, waiter)
+		if !assert.Nil(t, err, "the connection of the waiting app stays open") {
+			return
+		}
+		took := time.Since(t0)
+		assert.EqualValues(t, 50, m["code"])
+		assert.Equal(t, "MaxTimeMSExpired", m["codeName"])
+		assert.Empty(t, labels(m), "no retry: it would only queue again")
+		assert.True(t, took > 300*time.Millisecond && took < 1500*time.Millisecond, "failed after the timeout, not at once and not after the slow request: %s", took)
+		if i == 1 {
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	// the slow request itself still gets its answer
+	m, err := readReply(t, busy)
+	assert.Nil(t, err)
+	assert.EqualValues(t, 1.0, m["ok"])
+}

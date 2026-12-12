@@ -23,6 +23,8 @@ import (
 //	shutting down        91    ShutdownInProgress   retryable once by a driver (the request never reached the cluster)
 //	no server            6     HostUnreachable      retryable once
 //	no connection        6     HostUnreachable      retryable once
+//	waited too long for  50    MaxTimeMSExpired     not retried: the pool is saturated, a retry only queues again
+//	  a connection
 //	broken connection    9001  SocketException      retryable once (for writes, a retry is safe with retryWrites)
 //	anything else        1     InternalError        not retried
 //
@@ -79,10 +81,15 @@ func NoServerFailure(cause error) *Failure {
 	return &Failure{Code: 6, CodeName: "HostUnreachable", Message: "no server of the cluster is available for this request", Cause: cause, Retry: true}
 }
 
-// CheckoutFailure is the answer when no connection to the chosen server could be checked out.
+// CheckoutFailure is the answer when no connection to the chosen server could be checked out. When the request waited
+// for the whole server selection timeout (the pool is full and nothing was returned in time) it is a timeout, which a
+// driver does not retry: the proxy is saturated and a retry would only queue again.
 func CheckoutFailure(cause error) *Failure {
 	if closing(cause) {
 		return ClosedFailure(cause)
+	}
+	if errors.Is(cause, context.DeadlineExceeded) {
+		return &Failure{Code: 50, CodeName: "MaxTimeMSExpired", Message: "timed out waiting for a connection to the cluster", Cause: cause}
 	}
 	return &Failure{Code: 6, CodeName: "HostUnreachable", Message: "could not get a connection to the cluster", Cause: cause, Retry: true}
 }
