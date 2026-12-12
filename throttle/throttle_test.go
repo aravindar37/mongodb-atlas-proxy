@@ -323,7 +323,7 @@ func TestTheRefusalIsTheAtlasOverloadError(t *testing.T) {
 	r := m.Reject("app-0007", "over 50 ops/s")
 	assert.EqualValues(t, 463, r.Code)
 	assert.Equal(t, "IngressOperationRateLimitExceeded", r.CodeName)
-	assert.Equal(t, []string{"SystemOverloadedError", "RetryableError"}, r.Labels, "NoWritesPerformed is not sent by default: see DefaultRejectLabels")
+	assert.Equal(t, []string{"SystemOverloadedError"}, r.Labels, "no retry label, no NoWritesPerformed: see DefaultRejectLabels")
 	assert.True(t, strings.HasPrefix(r.Message, "Request rejected: ingress operation rate limit exceeded"))
 	assert.Contains(t, r.Message, "app app-0007 over 50 ops/s")
 	assert.Nil(t, m.SetConfig(Config{Enabled: true, Reject: Reject{Code: 462, CodeName: "Busy", Labels: []string{"SystemOverloadedError"}, Message: "slow down"}}))

@@ -22,14 +22,20 @@ const (
 	DefaultRejectMessage        = "Request rejected: ingress operation rate limit exceeded"
 )
 
-// DefaultRejectLabels mark the reply as an overload that is safe to retry: nothing reached Atlas. Atlas's own error also
-// carries NoWritesPerformed, and decision D4 asked for it, but it is left out: the MongoDB Go driver 1.14 treats an error
-// that has that label (and no retry label it knows) as no error at all. A refused insert then comes back as a success and
-// the document is never written; a refused find fails with "database response does not contain a cursor". Measured with
-// the proxy in front of MongoDB 8.0: 10 inserts, 2 stored, 10 reported as successful. A driver that retries on overload
-// needs only SystemOverloadedError and RetryableError. Add the label through the configuration only after trying every
+// DefaultRejectLabels is the one label that a refusal carries: SystemOverloadedError, which tells an app that the cause is
+// load. A refusal by the proxy must not be retried by the driver: the app is over its limit, so a retry only adds to
+// what is already too much. Drivers that implement the overload retry (pymongo 4.20, Node.js driver 7.10, measured) retry
+// an error that has both SystemOverloadedError and RetryableError, which is what Atlas itself sends: 3 tries for each
+// refused request, each one counted again by the limiter. With SystemOverloadedError alone every driver that was
+// measured (pymongo 4.9 and 4.20, Node.js driver 6.8 and 7.10, Go driver 1.14) makes one try and raises the error.
+//
+// NoWritesPerformed is left out too (decision D4 asked for it): the MongoDB Go driver 1.14 treats an error that has that
+// label (and no retry label it knows) as no error at all. A refused insert then comes back as a success and the
+// document is never written; a refused find fails with "database response does not contain a cursor". Measured with
+// the proxy in front of MongoDB 8.0: 10 inserts, 2 stored, 10 reported as successful. The code, the code name and the
+// message are Atlas's; only the retry labels differ. Add labels through the configuration only after trying every
 // driver that the apps use.
-var DefaultRejectLabels = []string{"SystemOverloadedError", "RetryableError"}
+var DefaultRejectLabels = []string{"SystemOverloadedError"}
 
 // What an app over its limit gets.
 const (

@@ -138,9 +138,8 @@ func TestRefusalIsTheAtlasOverloadErrorAndTheConnectionStaysOpen(t *testing.T) {
 	assert.Greater(t, refused, 0)
 	assert.EqualValues(t, 463, got.Code)
 	assert.Equal(t, "IngressOperationRateLimitExceeded", got.Name)
-	for _, l := range []string{"SystemOverloadedError", "RetryableError"} {
-		assert.True(t, got.HasErrorLabel(l), "label %s on %v", l, got.Labels)
-	}
+	assert.True(t, got.HasErrorLabel("SystemOverloadedError"), "labels %v", got.Labels)
+	assert.False(t, got.HasErrorLabel("RetryableError"), "a driver would retry a refusal: see DefaultRejectLabels")
 	assert.False(t, got.HasErrorLabel("NoWritesPerformed"), "see DefaultRejectLabels")
 	assert.True(t, strings.HasPrefix(got.Message, "Request rejected: ingress operation rate limit exceeded"), got.Message)
 	assert.Contains(t, got.Message, "app app-t1 over 2 ops/s")

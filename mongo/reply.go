@@ -57,7 +57,7 @@ func NewErrorReply(request Operation, code int32, codeName, message string) *Mes
 }
 
 // NewErrorReplyLabels is NewErrorReply for an error with error labels, which drivers read to decide what to do:
-// SystemOverloadedError and RetryableError make a driver that knows them retry with a back-off.
+// SystemOverloadedError together with RetryableError makes a driver that knows them retry with a back-off.
 func NewErrorReplyLabels(request Operation, code int32, codeName, message string, labels []string) *Message {
 	d := bson.D{
 		{Key: "ok", Value: 0.0},

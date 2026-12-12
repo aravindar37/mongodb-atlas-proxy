@@ -6,6 +6,7 @@ package throttle
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -411,7 +412,7 @@ func limitText(b *bucket) string {
 	if b.rate == math.Trunc(b.rate) {
 		return fmt.Sprintf("%d %s/s", int64(b.rate), b.name)
 	}
-	return fmt.Sprintf("%.1f %s/s", b.rate, b.name)
+	return fmt.Sprintf("%s %s/s", strconv.FormatFloat(b.rate, 'g', 3, 64), b.name)
 }
 
 // acquire waits for an in-flight slot for up to budget and returns the time spent waiting.

@@ -353,13 +353,22 @@ Limits add up in this order: `default`, then each matching entry of `rules` (the
 
 ### What an app gets when it is refused
 
-The error that Atlas itself returns when it sheds load, so that an app handles both in one place: `ok: 0`, code 463 `IngressOperationRateLimitExceeded`, the labels `SystemOverloadedError` and `RetryableError`, and a message that ends with the app and the limit: `Request rejected: ingress operation rate limit exceeded (mongodb-atlas-proxy: app app-0007 over 50 ops/s)`. The connection stays open. All of it can be changed in `reject` (`code`, `code_name`, `labels`, `message`).
+The code, the code name and the message are the ones that Atlas returns when it sheds load, so that an app handles both in one place: `ok: 0`, code 463 `IngressOperationRateLimitExceeded`, and a message that ends with the app and the limit: `Request rejected: ingress operation rate limit exceeded (mongodb-atlas-proxy: app app-0007 over 50 ops/s)`. The connection stays open. All of it can be changed in `reject` (`code`, `code_name`, `labels`, `message`).
 
-How drivers react is not the same, and it matters:
+**A refusal is not retried: it carries one label, `SystemOverloadedError`.** Atlas sends `RetryableError` and `NoWritesPerformed` as well, and the driver's reaction to the labels is what decides whether an app sees a failure at once or a delay that hides it. Measured with a refused `insert`, `find`, `update`, `aggregate` and `count` for each driver (`tools/driver-check`, which anyone can rerun against their own driver versions), counting how many times the proxy saw the request:
 
-* **A driver that knows the overload labels** (the Node.js driver in `mongosh` 2.9.2 was measured) retries the request by itself a few times with a back-off, so a refusal first looks like a short delay: in an isolated test a refused `find` was tried 4 times in about 80 ms before the error reached the script. Each retry is a new request for the limiter.
-* **The MongoDB Go driver 1.14** does not retry, and hands the error to the app as a command error.
-* **`NoWritesPerformed` is not sent, on purpose.** Atlas sends that label too, but the Go driver 1.14 turns an error that has it into *no error*: with the proxy in front of MongoDB 8.0, 10 inserts over a limit came back as 10 successes while only 2 were stored, and refused `find`s failed with "database response does not contain a cursor". Without the label the same test gives 2 successes and 8 errors. If you add it to `reject.labels`, try every driver your apps use first, writes included.
+| Driver | Atlas's labels (`SystemOverloadedError` + `RetryableError`) | The default here (`SystemOverloadedError`) |
+|---|---|---|
+| pymongo 4.9.2 | 1 try, error | 1 try, error |
+| pymongo 4.20.3 | **3 tries**, error after about 0.5 s | 1 try, error |
+| Node.js driver 6.8.0 | 1 try, error | 1 try, error |
+| Node.js driver 7.10.0 | **3 tries**, error after about 0.5 s | 1 try, error |
+| mongosh 2.9.2 | **3 tries**, error | 1 try, error |
+| Go driver 1.14 (the simulator) | 1 try, error | 1 try, error |
+
+The newer drivers retry an overload error by themselves when it has both labels, so each refused request is tried again twice, and every retry is a new request for the limiter. For an app that is over its limit a retry only adds load, and the app does not see the failure until the retries are used up. With `SystemOverloadedError` alone, every driver above raises the error to the app at the first refusal, for writes as well, and the proxy counts one refusal for each failed request.
+
+`NoWritesPerformed` is not sent either: the Go driver 1.14 turns an error that has it into *no error*. With the proxy in front of MongoDB 8.0, 10 inserts over a limit came back as 10 successes while only 2 were stored, and refused `find`s failed with "database response does not contain a cursor". If you add a label to `reject.labels` (for example `RetryableError`, to let apps back off and retry), try every driver your apps use first, writes included.
 
 ### What you can see
 
