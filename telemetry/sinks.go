@@ -31,17 +31,40 @@ func (s *LogSink) Write(kind string, line []byte) error {
 }
 
 // NDJSONSink appends one JSON document per line to a file ("-" is stdout). When the file passes maxBytes it is moved to
-// <path>.1 (replacing the previous one) and a new file is started.
+// <path>.1, the older files move up by one (<path>.1 to <path>.2 and so on) and a new file is started. keep files are
+// kept besides the current one; the oldest is deleted. With keep 0 the full file is deleted. At most
+// (keep+1) x maxBytes of disk are used. maxBytes 0 means that the file is never rotated.
 type NDJSONSink struct {
 	mu       sync.Mutex
 	path     string
 	f        *os.File
 	size     int64
 	maxBytes int64
+	keep     int
 }
 
-func NewNDJSONSink(path string, maxMB int) (*NDJSONSink, error) {
-	s := &NDJSONSink{path: path, maxBytes: int64(maxMB) * 1024 * 1024}
+// Limits of the retention settings.
+const (
+	MaxNDJSONMB   = 100000 // 100 GB for one file
+	MaxNDJSONKeep = 1000
+)
+
+// DefaultNDJSONMB and DefaultNDJSONKeep are what a deployment gets when it sets nothing: 100 MB, one older file.
+const (
+	DefaultNDJSONMB   = 100
+	DefaultNDJSONKeep = 1
+)
+
+// NewNDJSONSink opens the file. maxMB is the size at which it is rotated (0: never) and keep how many rotated files
+// are kept.
+func NewNDJSONSink(path string, maxMB, keep int) (*NDJSONSink, error) {
+	if maxMB < 0 || maxMB > MaxNDJSONMB {
+		return nil, fmt.Errorf("the telemetry file size must be 0 to %d MB, not %d", MaxNDJSONMB, maxMB)
+	}
+	if keep < 0 || keep > MaxNDJSONKeep {
+		return nil, fmt.Errorf("the number of old telemetry files to keep must be 0 to %d, not %d", MaxNDJSONKeep, keep)
+	}
+	s := &NDJSONSink{path: path, maxBytes: int64(maxMB) * 1024 * 1024, keep: keep}
 	if path == "-" {
 		s.f = os.Stdout
 		return s, nil
@@ -50,6 +73,22 @@ func NewNDJSONSink(path string, maxMB int) (*NDJSONSink, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// rotate moves the full file aside, keeping s.keep older files, and starts a new one.
+func (s *NDJSONSink) rotate() error {
+	_ = s.f.Close()
+	if s.keep <= 0 {
+		_ = os.Remove(s.path)
+	} else {
+		_ = os.Remove(fmt.Sprintf("%s.%d", s.path, s.keep))
+		for i := s.keep - 1; i >= 1; i-- {
+			_ = os.Rename(fmt.Sprintf("%s.%d", s.path, i), fmt.Sprintf("%s.%d", s.path, i+1))
+		}
+		_ = os.Rename(s.path, s.path+".1")
+	}
+	s.size = 0
+	return s.open()
 }
 
 func (s *NDJSONSink) open() error {
@@ -74,10 +113,8 @@ func (s *NDJSONSink) Write(kind string, line []byte) error {
 		return fmt.Errorf("closed")
 	}
 	if s.path != "-" && s.maxBytes > 0 && s.size+int64(len(line))+1 > s.maxBytes {
-		_ = s.f.Close()
-		_ = os.Rename(s.path, s.path+".1")
-		s.size = 0
-		if err := s.open(); err != nil {
+		if err := s.rotate(); err != nil {
+			s.f = nil
 			return err
 		}
 	}

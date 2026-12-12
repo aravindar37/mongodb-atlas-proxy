@@ -408,6 +408,7 @@ type Record struct {
 	WindowS     float64              `json:"window_s"`
 	Cluster     string               `json:"cluster"`
 	App         string               `json:"app"`
+	Operations  int64                `json:"operations"` // requests of the app: all except the class handshake (what a driver sends by itself)
 	Ops         map[string]int64     `json:"ops"`
 	Target      map[string]int64     `json:"target"`
 	Classes     map[string]*ClassRec `json:"classes"`
@@ -490,6 +491,9 @@ func buildRecord(a *App, cur, prev *snap, maxes [nClass][nSeries]int64, latency 
 		n := cur.cls[i].n - prev.cls[i].n
 		if n <= 0 {
 			continue
+		}
+		if i != classHandshake {
+			rec.Operations += n
 		}
 		cr := &ClassRec{N: n, Err: cur.cls[i].err - prev.cls[i].err}
 		if latency {

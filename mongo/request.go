@@ -15,9 +15,11 @@ import (
 type Class string
 
 const (
-	ClassRead      Class = "read"
-	ClassWrite     Class = "write"
-	ClassTxn       Class = "txn"
+	ClassRead  Class = "read"
+	ClassWrite Class = "write"
+	ClassTxn   Class = "txn"
+	// ClassHandshake is what a driver sends on its own, not on behalf of the app: the monitoring heartbeats (isMaster,
+	// hello), logins, ping and the clean-up of sessions. Telemetry counts it apart from the operations of the app.
 	ClassHandshake Class = "handshake"
 	ClassOther     Class = "other"
 )
@@ -58,6 +60,7 @@ var commandClass = map[string]Class{
 	"isMaster": ClassHandshake, "ismaster": ClassHandshake, "hello": ClassHandshake, "ping": ClassHandshake,
 	"buildInfo": ClassHandshake, "buildinfo": ClassHandshake, "saslStart": ClassHandshake, "saslContinue": ClassHandshake,
 	"whatsmyuri": ClassHandshake, "hostInfo": ClassHandshake, "getParameter": ClassHandshake,
+	"endSessions": ClassHandshake, "killSessions": ClassHandshake, "refreshSessions": ClassHandshake,
 }
 
 // Classify looks at a decoded message once and returns what telemetry needs.

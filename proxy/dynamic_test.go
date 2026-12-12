@@ -4,9 +4,11 @@
 package proxy
 
 import (
+	"fmt"
 	"go.uber.org/zap"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 
@@ -111,4 +113,29 @@ func TestHonorReadPreferenceFlagAndClusterOverride(t *testing.T) {
 	assert.False(t, d.HonorReadPreference(":2"))
 	assert.True(t, d.HonorReadPreference(":3"))
 	assert.True(t, d.HonorReadPreference("unknown"))
+}
+
+func TestDynamicPollInterval(t *testing.T) {
+	assert.NotNil(t, ValidatePollInterval("x", 0))
+	assert.NotNil(t, ValidatePollInterval("x", 999*time.Millisecond))
+	assert.NotNil(t, ValidatePollInterval("x", 25*time.Hour))
+	assert.Nil(t, ValidatePollInterval("x", time.Second))
+	assert.Nil(t, ValidatePollInterval("x", DefaultPollInterval))
+	_, err := NewDynamicEvery("", zap.NewNop(), 0)
+	assert.NotNil(t, err, "an interval of 0 would read the file without a pause")
+
+	f, err := os.CreateTemp("", "*.json")
+	assert.Nil(t, err)
+	defer func() { _ = os.Remove(f.Name()) }()
+	write := func(v string) {
+		assert.Nil(t, os.WriteFile(f.Name(), []byte(fmt.Sprintf(`{"Clusters": {":1": {"DisableWrites": %s}}}`, v)), 0o600))
+	}
+	write("false")
+	d, err := NewDynamicEvery(f.Name(), zap.NewNop(), time.Second)
+	assert.Nil(t, err)
+	assert.False(t, d.ForAddress(":1").DisableWrites)
+	write("true")
+	// the default of 10 s would take much longer than this
+	assert.Eventually(t, func() bool { return d.ForAddress(":1").DisableWrites }, 4*time.Second, 100*time.Millisecond,
+		"a change is picked up within the configured interval")
 }

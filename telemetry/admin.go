@@ -95,6 +95,16 @@ func (r *Recorder) WritePrometheus(w io.Writer) {
 	hist("atlasproxy_app_upstream_seconds", "Time on the pooled connection to MongoDB, by app and class.", serUpstream)
 	hist("atlasproxy_app_wait_seconds", "Time spent selecting a server and checking out a connection, by app and class.", serWait)
 
+	fmt.Fprint(w, "# HELP atlasproxy_app_operations_total Requests of the app, not counting what a driver sends by itself (heartbeats, logins, ping, session clean-up). This is the number to compare with the app's own count.\n# TYPE atlasproxy_app_operations_total counter\n")
+	for _, a := range apps {
+		var n int64
+		for i := range a.cls {
+			if i != classHandshake {
+				n += a.cls[i].n.Load()
+			}
+		}
+		fmt.Fprintf(w, "atlasproxy_app_operations_total{cluster=\"%s\",app=\"%s\"} %d\n", esc(a.cluster), esc(a.name), n)
+	}
 	fmt.Fprint(w, "# HELP atlasproxy_app_docs_total Documents (insert) or statements (update, delete) carried by successful write batches, by app and command.\n# TYPE atlasproxy_app_docs_total counter\n")
 	for _, a := range apps {
 		for c := range a.docs {
@@ -174,9 +184,13 @@ func (r *Recorder) Status() map[string]any {
 			}
 		}
 		classes := map[string]int64{}
+		var operations int64
 		for i := range a.cls {
 			if n := a.cls[i].n.Load(); n > 0 {
 				classes[classNames[i]] = n
+				if i != classHandshake {
+					operations += n
+				}
 			}
 		}
 		thr := map[string]int64{}
@@ -185,7 +199,7 @@ func (r *Recorder) Status() map[string]any {
 				thr[throttleNames[i]] = n
 			}
 		}
-		apps = append(apps, map[string]any{"throttle": thr, "throttle_delay_ms": float64(a.thrDelayNs.Load()) / 1e6, "cluster": a.cluster, "app": a.name, "requests": total, "errors": errs,
+		apps = append(apps, map[string]any{"throttle": thr, "throttle_delay_ms": float64(a.thrDelayNs.Load()) / 1e6, "cluster": a.cluster, "app": a.name, "requests": total, "operations": operations, "errors": errs,
 			"ops": ops, "docs": docs, "target": target, "classes": classes, "conns": a.conns.Load(), "inflight": a.inflight.Load(),
 			"bytes_in": a.bytesIn.Load(), "bytes_out": a.bytesOut.Load()})
 	}

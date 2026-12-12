@@ -62,6 +62,8 @@ type Config struct {
 	thr    *throttle.Manager
 
 	honorReads bool
+
+	dynamicPoll, usersPoll time.Duration // how often the dynamic file and the users file are read again
 }
 
 // telemetryConfig holds the per-app telemetry and admin listener flags.
@@ -70,6 +72,8 @@ type telemetryConfig struct {
 	level        telemetry.Level
 	window       time.Duration
 	ndjson       string
+	ndjsonMB     int // size at which the NDJSON file is rotated (0: never)
+	ndjsonKeep   int // rotated NDJSON files kept
 	logSink      bool
 	slowMs       int
 	sample       float64
@@ -114,7 +118,7 @@ func (c *Config) Statsd() *statsd.Client {
 }
 
 func (c *Config) Proxies(log *zap.Logger) (proxies []*proxy.Proxy, err error) {
-	d, err := proxy.NewDynamic(c.dynamic, log)
+	d, err := proxy.NewDynamicEvery(c.dynamic, log, c.dynamicPoll)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +202,7 @@ func (c *Config) Proxies(log *zap.Logger) (proxies []*proxy.Proxy, err error) {
 	if c.sec != nil {
 		if c.sec.Users != nil {
 			log.Info("Clients must log in", zap.String("mechanism", auth.Mechanism), zap.Int("users", c.sec.Users.Len()))
-			go c.sec.Users.Watch(make(chan struct{}), 10*time.Second, log) // for the life of the process
+			go c.sec.Users.Watch(make(chan struct{}), c.usersPoll, log) // for the life of the process
 		}
 		if c.sec.EnforceDB && c.sec.Policy.DBPattern == nil {
 			log.Warn("-enforce-db without -app-db-pattern: an app can use only the databases listed for its user")
@@ -238,7 +242,7 @@ func (c *Config) newRecorder(log *zap.Logger) (*telemetry.Recorder, error) {
 		rec.AddSink(telemetry.NewLogSink(log))
 	}
 	if t.ndjson != "" {
-		s, err := telemetry.NewNDJSONSink(t.ndjson, 100)
+		s, err := telemetry.NewNDJSONSink(t.ndjson, t.ndjsonMB, t.ndjsonKeep)
 		if err != nil {
 			return nil, fmt.Errorf("telemetry ndjson: %w", err)
 		}
@@ -311,6 +315,8 @@ func parseFlags() (*Config, error) {
 	var telSlowMs int
 	var telSample float64
 	var honorReads bool
+	var ndjsonMB, ndjsonKeep int
+	var dynamicPoll, usersPoll time.Duration
 	flag.StringVar(&network, "network", "tcp4", "One of: tcp, tcp4, tcp6, unix or unixpacket")
 	flag.StringVar(&username, "username", "", "MongoDB username")
 	flag.StringVar(&password, "password", "", "MongoDB password")
@@ -326,6 +332,10 @@ func parseFlags() (*Config, error) {
 	flag.StringVar(&telLevel, "telemetry-level", "latency", "One of: counts, latency, requests (requests also records errors, slow requests and a sample)")
 	flag.DurationVar(&telWindow, "telemetry-window", 10*time.Second, "How often per-app telemetry records are written")
 	flag.StringVar(&telNDJSON, "telemetry-ndjson", "", "Write telemetry records as NDJSON to this file ('-' for stdout)")
+	flag.IntVar(&ndjsonMB, "telemetry-ndjson-max-mb", telemetry.DefaultNDJSONMB, "Size in MB at which the NDJSON telemetry file is rotated (0: never rotate)")
+	flag.IntVar(&ndjsonKeep, "telemetry-ndjson-keep", telemetry.DefaultNDJSONKeep, "Rotated NDJSON telemetry files to keep besides the current one (0: delete a full file); disk used is at most (keep+1) x max-mb")
+	flag.DurationVar(&dynamicPoll, "dynamic-poll-interval", proxy.DefaultPollInterval, "How often the -dynamic file or URL is read again (1s to 24h)")
+	flag.DurationVar(&usersPoll, "auth-users-poll-interval", proxy.DefaultPollInterval, "How often the -auth-users file is checked for changes (1s to 24h)")
 	flag.BoolVar(&telNoLog, "telemetry-no-log", false, "Do not write telemetry records to the log")
 	flag.IntVar(&telSlowMs, "telemetry-slow-ms", 100, "With level requests: always record requests slower than this many milliseconds")
 	flag.Float64Var(&telSample, "telemetry-sample", 0.01, "With level requests: share of the other requests that are recorded")
@@ -367,10 +377,22 @@ func parseFlags() (*Config, error) {
 		return nil, fmt.Errorf("invalid network: %s", network)
 	}
 
-	tel := telemetryConfig{enabled: telEnabled, window: telWindow, ndjson: telNDJSON, logSink: !telNoLog, slowMs: telSlowMs, sample: telSample,
+	tel := telemetryConfig{enabled: telEnabled, window: telWindow, ndjson: telNDJSON, ndjsonMB: ndjsonMB, ndjsonKeep: ndjsonKeep, logSink: !telNoLog, slowMs: telSlowMs, sample: telSample,
 		adminAddr: adminAddr, adminToken: adminToken, dbTemplate: dbTemplate, statsdAppTag: statsdAppTag, maxApps: maxApps}
 	var err error
 	if tel.level, err = telemetry.ParseLevel(telLevel); err != nil {
+		return nil, err
+	}
+	if ndjsonMB < 0 || ndjsonMB > telemetry.MaxNDJSONMB {
+		return nil, fmt.Errorf("-telemetry-ndjson-max-mb must be 0 to %d", telemetry.MaxNDJSONMB)
+	}
+	if ndjsonKeep < 0 || ndjsonKeep > telemetry.MaxNDJSONKeep {
+		return nil, fmt.Errorf("-telemetry-ndjson-keep must be 0 to %d", telemetry.MaxNDJSONKeep)
+	}
+	if err = proxy.ValidatePollInterval("-dynamic-poll-interval", dynamicPoll); err != nil {
+		return nil, err
+	}
+	if err = proxy.ValidatePollInterval("-auth-users-poll-interval", usersPoll); err != nil {
 		return nil, err
 	}
 	if dbPattern != "" {
@@ -431,20 +453,22 @@ func parseFlags() (*Config, error) {
 	}
 
 	return &Config{
-		network:    network,
-		unlink:     unlink,
-		ping:       ping,
-		pretty:     pretty,
-		statsdaddr: stats,
-		clients:    clients,
-		level:      level,
-		dynamic:    dynamic,
-		logger:     loggerClient,
-		statsd:     statsdClient,
-		tel:        tel,
-		sec:        sec,
-		thrCfg:     thrCfg,
-		honorReads: honorReads,
+		network:     network,
+		unlink:      unlink,
+		ping:        ping,
+		pretty:      pretty,
+		statsdaddr:  stats,
+		clients:     clients,
+		level:       level,
+		dynamic:     dynamic,
+		logger:      loggerClient,
+		statsd:      statsdClient,
+		tel:         tel,
+		sec:         sec,
+		thrCfg:      thrCfg,
+		honorReads:  honorReads,
+		dynamicPoll: dynamicPoll,
+		usersPoll:   usersPoll,
 	}, nil
 }
 
