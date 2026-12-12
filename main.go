@@ -17,6 +17,10 @@ import (
 )
 
 func main() {
+	// "hash-password" turns a password into a users-file entry for -auth-users; it does not start the proxy
+	if len(os.Args) > 1 && os.Args[1] == "hash-password" {
+		os.Exit(config.RunHashPassword(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	c := config.ParseFlags()
 	run(c)
 }

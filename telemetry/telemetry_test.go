@@ -6,6 +6,7 @@ package telemetry
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -446,4 +447,47 @@ func BenchmarkFinishDisabled(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		r.Finish(a, r.Begin(a), o)
 	}
+}
+
+func TestAppNamesAreCapped(t *testing.T) {
+	r := New(zap.NewNop(), Options{Enabled: true, MaxApps: 3})
+	for i := 0; i < 50; i++ {
+		r.App("c1", fmt.Sprintf("app-%d", i)).ConnOpen()
+	}
+	r.App("c2", "other").ConnOpen() // the limit is per cluster
+	var names []string
+	for _, a := range r.listApps() {
+		names = append(names, a.cluster+"/"+a.name)
+	}
+	assert.Len(t, names, 3+1+1, "three names, the overflow bucket, and the other cluster: %v", names)
+	assert.Contains(t, names, "c1/"+OverflowApp)
+	assert.Contains(t, names, "c2/other")
+	// a name that is already known keeps working after the limit is reached, and unknown ones share one bucket
+	assert.Same(t, r.App("c1", "app-0"), r.App("c1", "app-0"))
+	assert.Same(t, r.App("c1", "never-seen"), r.App("c1", "another-new"))
+	assert.Equal(t, OverflowApp, r.App("c1", "never-seen").Name())
+	assert.GreaterOrEqual(t, r.Status()["rejected"].(map[string]int64)[RejectMaxApps], int64(47), "every lookup of an extra name is counted")
+
+	// no limit when MaxApps is 0
+	r2 := New(zap.NewNop(), Options{Enabled: true})
+	for i := 0; i < 50; i++ {
+		r2.App("c1", fmt.Sprintf("app-%d", i))
+	}
+	assert.Len(t, r2.listApps(), 50)
+}
+
+func TestRejectCountersAreExported(t *testing.T) {
+	r := New(zap.NewNop(), Options{Enabled: true})
+	r.Reject(RejectMessageSize)
+	r.Reject(RejectMessageSize)
+	r.Reject(RejectAuthFailed)
+	r.Reject("not a known reason") // ignored
+	var nilRec *Recorder
+	nilRec.Reject(RejectTLS) // a proxy without telemetry has no recorder: no panic
+	assert.EqualValues(t, map[string]int64{RejectMessageSize: 2, RejectAuthFailed: 1}, r.Status()["rejected"])
+	var sb strings.Builder
+	r.WritePrometheus(&sb)
+	assert.Contains(t, sb.String(), `atlasproxy_rejected_total{reason="message_size"} 2`)
+	assert.Contains(t, sb.String(), `atlasproxy_rejected_total{reason="auth_failed"} 1`)
+	assert.Contains(t, sb.String(), `atlasproxy_rejected_total{reason="tls_handshake"} 0`)
 }

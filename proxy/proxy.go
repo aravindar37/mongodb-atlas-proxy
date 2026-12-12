@@ -4,6 +4,7 @@
 package proxy
 
 import (
+	"crypto/tls"
 	"fmt"
 	"net"
 	"runtime/debug"
@@ -16,6 +17,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/aravindar37/mongodb-atlas-proxy/mongo"
+	"github.com/aravindar37/mongodb-atlas-proxy/telemetry"
 	"github.com/aravindar37/mongodb-atlas-proxy/util"
 )
 
@@ -36,6 +38,7 @@ type Proxy struct {
 	dynamic     *Dynamic
 
 	tel *Telemetry
+	sec *Security
 
 	quit chan interface{}
 	kill chan interface{}
@@ -71,6 +74,18 @@ func NewProxy(log *zap.Logger, sd *statsd.Client, label, network, address string
 // SetTelemetry turns on per-app telemetry for this proxy. Call before Run.
 func (p *Proxy) SetTelemetry(t *Telemetry) {
 	p.tel = t
+}
+
+// SetSecurity sets the limits and the authentication rules of this proxy. Call before Run. Without it the proxy uses
+// DefaultLimits and accepts any client.
+func (p *Proxy) SetSecurity(s *Security) error {
+	if s != nil {
+		if err := s.Validate(); err != nil {
+			return err
+		}
+	}
+	p.sec = s
+	return nil
 }
 
 func (p *Proxy) Run() error {
@@ -150,6 +165,22 @@ func (p *Proxy) accept(l net.Listener) {
 
 	opened, closed := util.StatsdBackgroundGauge(p.statsd, "open_connections", []string{})
 
+	sec := p.sec
+	if sec == nil {
+		sec = &Security{Limits: DefaultLimits()}
+	}
+	tracker := newConnTracker()
+	refusedLog := &logLimiter{max: 5, every: 10 * time.Second}
+	refuse := func(c net.Conn, reason string) {
+		if p.tel != nil {
+			p.tel.Rec.Reject(reason)
+		}
+		if ok, suppressed := refusedLog.Allow(); ok {
+			p.log.Warn("Connection refused", zap.String("reason", reason), zap.String("remote_address", c.RemoteAddr().String()), zap.Int("suppressed", suppressed))
+		}
+		_ = c.Close()
+	}
+
 	for {
 		c, err := l.Accept()
 		if err != nil {
@@ -160,6 +191,20 @@ func (p *Proxy) accept(l net.Listener) {
 				p.log.Error("Failed to accept incoming connection", zap.Error(err))
 				continue
 			}
+		}
+
+		ip := sourceIP(c)
+		if !sec.Limits.allowed(ip) {
+			refuse(c, telemetry.RejectNotAllowed)
+			continue
+		}
+		ipKey := ""
+		if ip != nil {
+			ipKey = ip.String()
+		}
+		if reason := tracker.acquire(ipKey, sec.Limits.MaxConnections, sec.Limits.MaxConnectionsPerIP); reason != "" {
+			refuse(c, reason)
+			continue
 		}
 
 		log := p.log
@@ -173,15 +218,36 @@ func (p *Proxy) accept(l net.Listener) {
 		wg.Add(1)
 		opened("connection_opened", []string{})
 		go func() {
+			defer func() {
+				tracker.release(ipKey)
+				close(done)
+				wg.Done()
+				closed("connection_closed", []string{})
+			}()
+
+			var conn net.Conn = c
+			if sec.TLS != nil {
+				tc := tls.Server(c, sec.TLS)
+				_ = tc.SetDeadline(time.Now().Add(tlsHandshakeLimit))
+				if err := tc.Handshake(); err != nil {
+					if p.tel != nil {
+						p.tel.Rec.Reject(telemetry.RejectTLS)
+					}
+					if ok, suppressed := refusedLog.Allow(); ok {
+						log.Warn("TLS handshake failed", zap.Error(err), zap.Int("suppressed", suppressed))
+					}
+					_ = c.Close()
+					return
+				}
+				_ = tc.SetDeadline(time.Time{})
+				conn = tc
+			}
+
 			log.Info("Accept")
-			handleConnection(log, p.statsd, p.address, c, p.mongoLookup, p.dynamic, p.kill, p.tel, p.label)
+			handleConnection(log, p.statsd, p.address, conn, p.mongoLookup, p.dynamic, p.kill, p.tel, p.label, sec)
 
-			_ = c.Close()
+			_ = conn.Close()
 			log.Info("Close")
-
-			close(done)
-			wg.Done()
-			closed("connection_closed", []string{})
 		}()
 
 		go func() {

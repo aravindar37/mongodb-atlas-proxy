@@ -21,8 +21,14 @@ const resultFlagAwaitCapable = wiremessage.ReplyFlag(8)
 // OP_MSG isMaster or hello. It never carries topologyVersion, so drivers poll the proxy instead of opening a streaming
 // (awaitable, exhaust) heartbeat, which the proxy could not relay.
 func IsMasterResponse(request Operation, topology description.Topology) (*Message, error) {
+	return IsMasterResponseWith(request, topology, nil)
+}
+
+// IsMasterResponseWith is IsMasterResponse for a proxy that authenticates its clients: saslMechs are the mechanisms
+// the proxy accepts (for example SCRAM-SHA-256), reported in saslSupportedMechs so that drivers pick one of them.
+func IsMasterResponseWith(request Operation, topology description.Topology, saslMechs []string) (*Message, error) {
 	minWire, maxWire := wireVersions(topology)
-	imd, err := isMasterDocument(topology.Kind, minWire, maxWire)
+	imd, err := isMasterDocument(topology.Kind, minWire, maxWire, saslMechs)
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +49,7 @@ func IsMasterResponse(request Operation, topology description.Topology) (*Messag
 	}, nil
 }
 
-func isMasterDocument(kind description.TopologyKind, minWire, maxWire int32) (bsoncore.Document, error) {
+func isMasterDocument(kind description.TopologyKind, minWire, maxWire int32, saslMechs []string) (bsoncore.Document, error) {
 	ns := time.Now().UnixNano()
 	ms := ns / 1e6
 	var doc bson.D
@@ -61,6 +67,9 @@ func isMasterDocument(kind description.TopologyKind, minWire, maxWire int32) (bs
 			{Key: "readOnly", Value: false},
 			{Key: "ok", Value: 1.0}, // $numberDouble
 		}
+		if len(saslMechs) > 0 {
+			doc = append(doc, bson.E{Key: "saslSupportedMechs", Value: saslMechs})
+		}
 	} else {
 		// IMPORTANT: if not Single, assumes Sharded!
 		doc = bson.D{
@@ -75,8 +84,8 @@ func isMasterDocument(kind description.TopologyKind, minWire, maxWire int32) (bs
 			{Key: "maxWireVersion", Value: maxWire},                      // $numberInt
 			{Key: "minWireVersion", Value: minWire},                      // $numberInt
 			{Key: "readOnly", Value: false},
-			{Key: "saslSupportedMechs", Value: bson.A{}}, // empty (proxy doesn't support auth)
-			{Key: "ok", Value: 1.0},                      // $numberDouble
+			{Key: "saslSupportedMechs", Value: mechsValue(saslMechs)}, // empty unless the proxy authenticates its clients
+			{Key: "ok", Value: 1.0},                                   // $numberDouble
 		}
 	}
 	return bson.Marshal(doc)
@@ -112,4 +121,12 @@ func wireVersions(t description.Topology) (minWire, maxWire int32) {
 		return defaultMinWire, defaultMaxWire
 	}
 	return minWire, maxWire
+}
+
+func mechsValue(m []string) bson.A {
+	a := bson.A{}
+	for _, v := range m {
+		a = append(a, v)
+	}
+	return a
 }
