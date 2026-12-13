@@ -606,6 +606,8 @@ This is an early project. It is used in load tests against Atlas and has not bee
 make test
 ```
 
+What was tested beyond the automated tests, and what came out (compatibility, drivers, secondary reads, throttling, telemetry accuracy, pool size, write load, monitoring), is recorded in [docs/test-results.md](docs/test-results.md). Assessments of changes that are not built yet are in [docs/design-notes.md](docs/design-notes.md).
+
 The code builds with Go 1.26 (`go.mod` names the toolchain, so `go` fetches it when needed). `make lint` needs golangci-lint v2 built with that Go, and `make vuln` needs [`govulncheck`](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck); CI runs both, and the build fails when the code calls a function with a known vulnerability.
 
 The tests of secondary reads and failover need a real replica set. `tools/replicaset/up.sh` starts three MongoDB servers in Docker (one tagged `nodeType: ANALYTICS`, like an Atlas analytics node) and `tools/replicaset/test.sh` runs the tests in a container on their network; `tools/replicaset/down.sh` removes them. Without `MONGO_RS_URI` these tests are skipped, so `make test` is not affected.
