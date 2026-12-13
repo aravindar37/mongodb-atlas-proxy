@@ -413,7 +413,7 @@ The codes are those a MongoDB server or mongos sends in the same situation, beca
 
 Inside a transaction a retryable failure carries `TransientTransactionError` instead (the app retries the transaction), and a `commitTransaction` that may have reached Atlas carries `UnknownTransactionCommitResult`. No failure carries `SystemOverloadedError`: that is the label of a throttling refusal ([Throttling](#throttling)), and it is kept for that. The messages are fixed and generic; the cause (host names, addresses) goes to the log and not to the app.
 
-**The timeout.** Choosing a server and then waiting for a pooled connection share one deadline, `serverSelectionTimeoutMS` of the Atlas URI, which is **30 seconds** when the URI does not set it (the default of every MongoDB driver; the proxy sets it explicitly). Before, only the choice of a server was bounded and a request could wait for a connection without limit. When the pool is saturated, set a shorter one in the URI (for example `serverSelectionTimeoutMS=5000`, the limit an app's own driver or HTTP layer usually has) so that requests that nobody waits for any more stop queueing. The pool size is `maxPoolSize` of the same URI (default 100).
+**The timeout.** Choosing a server and then waiting for a pooled connection share one deadline, `serverSelectionTimeoutMS` of the Atlas URI, which is **30 seconds** when the URI does not set it (the default of every MongoDB driver; the proxy sets it explicitly). Before, only the choice of a server was bounded and a request could wait for a connection without limit. When the pool is saturated, set a shorter one in the URI (for example `serverSelectionTimeoutMS=5000`, the limit an app's own driver or HTTP layer usually has) so that requests that nobody waits for any more stop queueing. The pool size is `maxPoolSize` of the same URI (default 100). **Set `maxPoolSize=200` for a proxy that carries many apps**: at 800 requests per second a pool of 100 queued requests (median latency 118 to 280 ms, mostly the wait for a connection), and 200 removed the queue (median 15 ms) at no visible cost to Atlas or the proxy; each proxy instance then opens up to 200 connections per server it uses, so check the connection limit of the Atlas tier against instances times 200 times the servers read from.
 
 A read with a read preference that no server matches, and an invalid read preference, are answered the same way (`FailedToSatisfyReadPreference`, `BadValue`; see [Reading from secondaries](#reading-from-secondaries)). In the per-app telemetry these requests are counted as errors with their code, and the target `local` for the first two rows.
 
@@ -501,7 +501,7 @@ Example record (NDJSON, one line per app per window; the per-class latency secti
 Example:
 ```
 mongodb-atlas-proxy -telemetry -telemetry-ndjson /var/log/mongodb-atlas-proxy/telemetry.ndjson -admin 127.0.0.1:9100 \
-  "127.0.0.1:27016=mongodb+srv://user:pass@cluster.mongodb.net/?label=cluster0&maxpoolsize=100"
+  "127.0.0.1:27016=mongodb+srv://user:pass@cluster.mongodb.net/?label=cluster0&maxPoolSize=200"
 ```
 
 ## Dynamic configuration
