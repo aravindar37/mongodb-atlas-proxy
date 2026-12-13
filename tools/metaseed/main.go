@@ -29,6 +29,8 @@ func main() {
 	apps := flag.Int("apps", 0, "create users app-0001 .. app-NNNN (password from META_USER_PASSWORD), each with the database app_NNNN")
 	defaults := flag.String("default", "", "JSON file with the settings of the default document (default: observe-mode throttle, latency telemetry)")
 	version := flag.Int64("version", 1, "version written into the settings documents")
+	disable := flag.String("disable", "", "set disabled=true on this user (it cannot log in at the next read) and exit")
+	enable := flag.String("enable", "", "remove disabled from this user and exit")
 	show := flag.Bool("show", false, "print the settings documents and the list of users, then exit")
 	flag.Parse()
 
@@ -46,6 +48,21 @@ func main() {
 	}
 	defer client.Disconnect(ctx)
 	db := client.Database(*dbName)
+
+	if *disable != "" || *enable != "" {
+		users := db.Collection(metadata.UsersCollection)
+		if *disable != "" {
+			r, err := users.UpdateOne(ctx, bson.D{{Key: "_id", Value: *disable}}, bson.D{{Key: "$set", Value: bson.D{{Key: "disabled", Value: true}}}})
+			must(err)
+			fmt.Println("disabled", *disable, "matched", r.MatchedCount)
+		}
+		if *enable != "" {
+			r, err := users.UpdateOne(ctx, bson.D{{Key: "_id", Value: *enable}}, bson.D{{Key: "$unset", Value: bson.D{{Key: "disabled", Value: ""}}}})
+			must(err)
+			fmt.Println("enabled", *enable, "matched", r.MatchedCount)
+		}
+		return
+	}
 
 	if *show {
 		cur, err := db.Collection(metadata.SettingsCollection).Find(ctx, bson.D{})
