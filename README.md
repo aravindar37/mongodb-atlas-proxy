@@ -181,6 +181,7 @@ mongodb://proxy-host:27016/app_0007?appName=app-0007
 - **Do not set `replicaSet=`.** A driver that is told to expect a replica set discards a `mongos`, and no request is ever sent. This matters because Atlas's own connection string contains `replicaSet=`, and `mongodb+srv` URIs add it from DNS.
 - **Do not set `loadBalanced=true`.** The handshake fails.
 - `directConnection=true`, `retryWrites`, `readPreference=...` and several hosts in the URI work.
+- Which drivers and versions work, and which do not: [Driver and server compatibility](#driver-and-server-compatibility).
 
 ## Starting the proxy: with and without authentication
 
@@ -545,6 +546,41 @@ The proxy reports health metrics to a local StatsD sidecar, using the [Datadog G
 
 In a profile at about 2,400 requests per second the StatsD sender took about 4% of the CPU.
 
+## Driver and server compatibility
+
+Measured on 2026-12-13 with [tools/driver-matrix](tools/driver-matrix/README.md) (the proxy build of commit `b446bc1`: Go 1.26, MongoDB Go driver 1.17.10, in Docker in front of a local three-node replica set). Every driver version ran the same battery of 39 checks (fewer for the shells): handshake, CRUD, bulk writes, cursors and `getMore`, aggregation, indexes, error codes, write concerns and unacknowledged writes, transactions, causal sessions, retryable writes (the server fails one insert, or closes the connection, and the driver must retry and store the document once), change streams with resume, GridFS, a 10 MB document and 60 MB batches, 32 concurrent workers, reads from secondaries, URI options, SCRAM-SHA-256 logins, TLS and client certificates. The battery ran through the proxy and, as a control, straight to the primary of the same replica set; **a failure counts against the proxy only when the control passes**. The full table, with every driver version, every check and the reason for every failure, is in [tools/driver-matrix/results/matrix.md](tools/driver-matrix/results/matrix.md).
+
+### Known compatible
+
+These versions passed every check that applies to them through the proxy, on MongoDB 8.0.40:
+
+| Driver | Versions tested | What the driver itself lacks (it lacks it without the proxy too) |
+|---|---|---|
+| Python, `pymongo` | 3.7.2, 3.9.0, 3.11.4, 3.12.3, 3.13.0, 4.0.2, 4.3.3, 4.6.3, 4.9.2, 4.11.3, 4.13.2, 4.16.0, 4.20.3 | 3.7.2: transactions with `with_transaction` and change stream `try_next`. Before 3.12: `serverApi`. |
+| Node.js, `mongodb` | 3.3.5, 3.4.1, 3.6.12, 3.7.4, 4.1.4, 4.17.2, 5.9.2, 6.8.0, 6.22.0, 7.0.0, 7.10.0 | 3.3.5 and 3.4.1 do not retry a write that failed with a retryable error. Before 3.7: `serverApi`. Versions 3.x and 4.x ran on Node 18, the others on Node 26. |
+| Java, `mongodb-driver-sync` | 4.1.2, 4.2.3, 4.4.2, 4.8.2, 4.11.5, 5.0.1, 5.2.1, 5.5.1, 5.17.0 | Before 4.4: `serverApi`. Java 3.11.3, 3.12.14 and 4.0.5 also work, except for the logins of a proxy started with `-auth-users` (below). |
+| Go, `go.mongodb.org/mongo-driver` | 1.7.5, 1.8.4, 1.11.9, 1.14.1, 1.17.10 and the v2 line 2.0.0, 2.11.0 | none found |
+| Ruby, `mongo` | 2.14.0, 2.18.2, 2.19.3 | 2.14.0: no `serverApi`; a `secondaryPreferred` read is sent without `$readPreference` and stays on the primary (`secondary` and `nearest` are routed). Use 2.18 or later. |
+| Shells | `mongo` 4.4 and 5.0, `mongosh` 2.8.3, 2.9.2, 2.14.3 | A `hello` typed by hand in the legacy `mongo` 4.4 shell goes to the server and returns the replica set reply; the shell's own handshake is answered by the proxy. |
+
+MongoDB servers: **4.4.30, 5.0.33, 6.0.28, 7.0.50 and 8.0.40** each ran a set of 11 drivers (pymongo 3.12.3 and 4.20.3, Node 3.6.12, 6.8.0 and 7.10.0, Java 3.12.14, 4.4.2 and 5.17.0, Go 1.17.10 and 2.11.0, Ruby 2.19.3) with the same result on every version. The one difference is the Stable API (`serverApi`), which needs MongoDB 5.0: that check fails on 4.4 with and without the proxy. (The Java 3.12.14 login problem below is the same on all five.) The [differential suite](#mongodb-api-compatibility-test) (157 cases) ran on 5.0, 8.0 and Atlas 8.0.40.
+
+### Known incompatible or limited
+
+| What | What happens | Why, and what to do |
+|---|---|---|
+| **Node.js driver 3.5.0 to 3.5.11** (tested 3.5.0, 3.5.5, 3.5.9, 3.5.11). Mongoose 5.9.x declares these as its dependency (npm metadata; Mongoose was not run). | The Node process throws an uncaught `TypeError` inside the driver on `bulkWrite` (`Cannot read properties of undefined (reading 'nInserted')`) and on the `getMore` of a batched `aggregate` (`reading 'clusterTime'`); the change stream check also failed in 3.5.0 and 3.5.9 (`error.hasErrorLabel is not a function`, not investigated). The same calls pass directly and, for `bulkWrite` and the cursor, against a real `mongos` (MongoDB 8.0, one shard). | The driver reads `$clusterTime` from the server's `hello` reply and does not expect it to be missing; the proxy answers `hello` itself and its reply has none. Patching that one line of the 3.5.9 driver makes the `bulkWrite` and the cursor calls pass. **Use driver 3.6 or later** (Mongoose 5.10 and later). Not fixable by an app setting. |
+| **Java driver 3.11 and 3.12** (tested 3.11.3, 3.12.14), **4.0** (4.0.5), on a proxy started with `-auth-users` | The login fails. 3.x: error 13 `command buildinfo requires authentication`, because the driver sends `buildInfo` before it logs in and the proxy lets only `hello`, `isMaster` and `ping` through before the login. 4.0.5: error 9 `Malformed authentication command` from the proxy's SCRAM exchange. | **Use Java 4.1 or later** on a listener with logins. These versions work on a listener without logins, with TLS, and with client certificates. |
+| `replicaSet=` in the URI | Server selection times out. Every driver version that got that far refused it. | By design; see [the connection string](#what-an-applications-connection-string-must-look-like). Remove it. |
+| `loadBalanced=true` | Drivers that know the option refuse it: pymongo 3.12 and later, Node 3.7 and later, Java 4.4 and later, all Go versions, Ruby 2.18 and later, `mongosh`. Older ones ignore it and work: pymongo up to 3.11, Node 3.x up to 3.6, Java up to 4.2, Ruby 2.14, the legacy `mongo` shells. | By design; do not set it. |
+| SCRAM-SHA-1, or a client certificate that is not sent on a listener that needs one | Refused by all drivers (`Unsupported authentication mechanism`; the TLS handshake fails). | By design. |
+| `compressors=` in the app's URI | Accepted by every driver and without effect: the proxy's `hello` offers no compression, so the app-to-proxy leg is not compressed. | To compress the proxy-to-Atlas leg, put `compressors` in the Atlas URI (not tested here). |
+| A driver too old for the server | pymongo 3.6.1: `Unsupported OP_QUERY command: ping`. MongoDB 5.1 and later reject the legacy opcodes, so this driver fails against the server itself as well. | Not a proxy limit. Use a driver that speaks OP_MSG (every version in the table above). |
+
+### Not tested
+
+C#/.NET, PHP, Rust, C++, Swift and Scala drivers; Kotlin (it uses the Java driver) and the ODMs and frameworks over the drivers (Mongoose, Spring Data, Motor, Beanie, Prisma and so on); Java before 3.11, Node before 3.3, Python before 3.6, Go before 1.7; Atlas itself (the matrix runs against local MongoDB servers: no `mongodb+srv`, no Atlas TLS, no Atlas-only commands; see [the Atlas run of the differential suite](#mongodb-api-compatibility-test)); and each driver version on more than one runtime. The result of a driver version applies to the calls the checks make; an app that uses other calls of the same driver is not covered. To test your own driver version: `tools/driver-matrix/install.py`, `run.py`, `report.py`.
+
 ## Status
 
 This is an early project. It is used in load tests against Atlas and has not been proven in production by this project. What works and what does not:
@@ -583,6 +619,10 @@ A few of the upstream tests depend on timing between the test client and the pro
 ### MongoDB API compatibility test
 
 [mongo-api-compatibility-test/](mongo-api-compatibility-test/) holds a suite of 157 cases that runs the same MongoDB driver calls directly against a server and through the proxy and compares answers, errors and database state, with its [report](mongo-api-compatibility-test/report/compatibility-report.md) ([HTML version](mongo-api-compatibility-test/report/compatibility-report.html)). It is a separate Go module and is not run by `make test` or CI. Result on Atlas 8.0.40: 156 cases identical, 1 documented difference (reads from secondaries were not routed; they are now). The runs were made before the rename; see its README.
+
+### Driver matrix
+
+[tools/driver-matrix/](tools/driver-matrix/README.md) runs one battery of 39 checks with 56 driver versions (Python, Node.js, Java, Go, Ruby and the MongoDB shells) through the proxy and, as a control, directly against the replica set, on MongoDB 4.4 to 8.0; its result is the table in [Driver and server compatibility](#driver-and-server-compatibility). It needs Docker and the language toolchains, so it is not part of `make test` or CI.
 
 ## Relationship to mongobetween
 
