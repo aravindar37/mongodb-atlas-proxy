@@ -121,6 +121,12 @@ func NewManager() *Manager {
 	return &Manager{limiters: map[string]*Limiter{}, Now: time.Now}
 }
 
+// Validate checks a configuration without putting it in force.
+func Validate(c Config) error {
+	_, err := compile(c, 0)
+	return err
+}
+
 // SetConfig checks a configuration and puts it in force. Limiters keep the tokens they have earned. An invalid
 // configuration is refused and the previous one stays.
 func (m *Manager) SetConfig(c Config) error {

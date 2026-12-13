@@ -22,6 +22,8 @@ type Dynamic struct {
 	config      *DynamicClusters
 	mutex       sync.RWMutex
 	onUpdate    func(DynamicClusters)
+	url         string      // the file or URL that is polled (empty: none; the configuration may still be set with Set)
+	log         *zap.Logger // for PollNow
 }
 
 type DynamicClusters struct {
@@ -33,6 +35,11 @@ type DynamicClusters struct {
 
 	// Telemetry switches per-app telemetry on or off and changes its level while the proxy is running.
 	Telemetry *DynamicTelemetry `json:",omitempty"`
+
+	// Databases assigns databases to apps (database name to app name), so that an app, one that logs in with a
+	// certificate too, can own several databases (used with -enforce-db). Absent: the assignments stay as they are; an
+	// empty object removes them.
+	Databases map[string]string `json:"databases,omitempty"`
 }
 
 type DynamicTelemetry struct {
@@ -137,9 +144,11 @@ func (d *Dynamic) ForAddress(address string) DynamicCluster {
 }
 
 func (d *Dynamic) start(url string, log *zap.Logger, every time.Duration) error {
+	d.log = log
 	if url == "" {
 		return nil
 	}
+	d.url = url
 
 	// poll at least once in the main thread
 	if err := d.poll(url, log); err != nil {
@@ -158,6 +167,14 @@ func (d *Dynamic) start(url string, log *zap.Logger, every time.Duration) error 
 	return nil
 }
 
+// PollNow reads the file or URL again at once, instead of waiting for the next poll. It does nothing when there is none.
+func (d *Dynamic) PollNow() error {
+	if d.url == "" {
+		return nil
+	}
+	return d.poll(d.url, d.log)
+}
+
 func (d *Dynamic) poll(url string, log *zap.Logger) error {
 	body, err := readSource(context.Background(), url)
 	if err != nil {
@@ -168,7 +185,17 @@ func (d *Dynamic) poll(url string, log *zap.Logger) error {
 	if err = json.Unmarshal(body, &config); err != nil {
 		return err
 	}
+	d.Set(config)
+	return nil
+}
 
+// Set makes config the dynamic configuration, as if it had been polled: used when it does not come from a file or a URL
+// (the metadata store). The registered OnUpdate function is called with it.
+func (d *Dynamic) Set(config DynamicClusters) {
+	log := d.log
+	if log == nil {
+		log = zap.NewNop()
+	}
 	d.mutex.Lock()
 	newConfig, _ := json.Marshal(config)
 	if d.config == nil {
@@ -187,5 +214,4 @@ func (d *Dynamic) poll(url string, log *zap.Logger) error {
 	if onUpdate != nil {
 		onUpdate(config)
 	}
-	return nil
 }

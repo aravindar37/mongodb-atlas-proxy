@@ -139,3 +139,43 @@ func TestDynamicPollInterval(t *testing.T) {
 	assert.Eventually(t, func() bool { return d.ForAddress(":1").DisableWrites }, 4*time.Second, 100*time.Millisecond,
 		"a change is picked up within the configured interval")
 }
+
+func TestDynamicDatabasesPollNowAndSet(t *testing.T) {
+	f, err := os.CreateTemp("", "*.json")
+	assert.Nil(t, err)
+	defer func() { _ = os.Remove(f.Name()) }()
+	_, err = f.WriteString(`{"databases":{"reports":"app-0001"}}`)
+	assert.Nil(t, err)
+	assert.Nil(t, f.Close())
+
+	d, err := NewDynamic(f.Name(), zap.NewNop())
+	assert.Nil(t, err)
+	var seen []DynamicClusters
+	d.OnUpdate(func(c DynamicClusters) { seen = append(seen, c) })
+	cfg, _ := d.Config()
+	assert.Equal(t, map[string]string{"reports": "app-0001"}, cfg.Databases)
+
+	// PollNow reads the file again without waiting for the poll interval
+	assert.Nil(t, os.WriteFile(f.Name(), []byte(`{"databases":{"reports":"app-0002"}}`), 0o600))
+	assert.Nil(t, d.PollNow())
+	cfg, _ = d.Config()
+	assert.Equal(t, "app-0002", cfg.Databases["reports"])
+	assert.Len(t, seen, 1)
+
+	// a broken file is an error and the configuration stays
+	assert.Nil(t, os.WriteFile(f.Name(), []byte(`{broken`), 0o600))
+	assert.Error(t, d.PollNow())
+	cfg, _ = d.Config()
+	assert.Equal(t, "app-0002", cfg.Databases["reports"])
+
+	// Set takes a configuration from somewhere else (the metadata store) and calls the same function
+	d.Set(DynamicClusters{Databases: map[string]string{"x": "app-9"}})
+	cfg, _ = d.Config()
+	assert.Equal(t, map[string]string{"x": "app-9"}, cfg.Databases)
+	assert.Len(t, seen, 2)
+
+	// no file or URL: PollNow does nothing
+	none, err := NewDynamic("", zap.NewNop())
+	assert.Nil(t, err)
+	assert.Nil(t, none.PollNow())
+}

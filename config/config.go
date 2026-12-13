@@ -5,6 +5,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,7 @@ import (
 	"go.uber.org/zap/zapcore"
 
 	"github.com/aravindar37/mongodb-atlas-proxy/auth"
+	"github.com/aravindar37/mongodb-atlas-proxy/metadata"
 	"github.com/aravindar37/mongodb-atlas-proxy/mongo"
 	"github.com/aravindar37/mongodb-atlas-proxy/proxy"
 	"github.com/aravindar37/mongodb-atlas-proxy/telemetry"
@@ -64,6 +66,13 @@ type Config struct {
 	honorReads bool
 
 	dynamicPoll, usersPoll time.Duration // how often the dynamic file and the users file are read again
+
+	meta       metadata.Options // the metadata store (URI empty: none)
+	metaUsers  bool             // the users come from the metadata store
+	metaSource *metadata.Source
+	dyn        *proxy.Dynamic
+
+	lastDatabases []byte // the database assignments in force, as JSON
 }
 
 // telemetryConfig holds the per-app telemetry and admin listener flags.
@@ -123,6 +132,7 @@ func (c *Config) Proxies(log *zap.Logger) (proxies []*proxy.Proxy, err error) {
 		return nil, err
 	}
 	d.SetHonorReadPreference(c.honorReads)
+	c.dyn = d
 
 	mongos := make(map[string]*mongo.Mongo)
 	for _, client := range c.clients {
@@ -179,6 +189,7 @@ func (c *Config) Proxies(log *zap.Logger) (proxies []*proxy.Proxy, err error) {
 				log.Info("Telemetry switched by dynamic config", zap.Bool("enabled", *dc.Telemetry.Enabled))
 			}
 		}
+		c.applyDatabases(dc, log)
 		if dc.Throttle != nil {
 			cur, _ := json.Marshal(dc.Throttle)
 			if bytes.Equal(cur, lastThrottle) { // the file is read every few seconds; act only when this part changed
@@ -197,6 +208,25 @@ func (c *Config) Proxies(log *zap.Logger) (proxies []*proxy.Proxy, err error) {
 	d.OnUpdate(apply)
 	if cur, ok := d.Config(); ok {
 		apply(cur)
+	}
+
+	// the metadata store: settings and users, read before any listener starts
+	if c.meta.URI != "" {
+		src, err := metadata.New(c.meta, log)
+		if err != nil {
+			return nil, err
+		}
+		c.metaSource = src
+		if err := src.Start(context.Background(), func(s *metadata.Snapshot) error { return c.applySnapshot(d, s) }); err != nil {
+			return nil, err
+		}
+		if rec != nil {
+			rec.SetStatusExtra("metadata", func() interface{} { return src.Status() })
+		}
+		log.Info("Metadata store", zap.String("proxy_id", c.meta.ProxyID), zap.String("database", c.meta.DB), zap.Duration("poll", c.meta.Poll), zap.Bool("users", c.metaUsers))
+	}
+	if rec != nil {
+		rec.SetReload(c.Reload)
 	}
 
 	if c.sec != nil {
@@ -228,6 +258,85 @@ func (c *Config) Proxies(log *zap.Logger) (proxies []*proxy.Proxy, err error) {
 		proxies = append(proxies, p)
 	}
 	return
+}
+
+// applyDatabases gives the policy the database assignments of the dynamic configuration (absent: unchanged). The map is
+// replaced on a change only, because replacing it drops what the connections remember about the databases they may use.
+func (c *Config) applyDatabases(dc proxy.DynamicClusters, log *zap.Logger) {
+	if dc.Databases == nil || c.sec == nil || c.sec.Policy == nil {
+		return
+	}
+	cur, _ := json.Marshal(dc.Databases)
+	if bytes.Equal(cur, c.lastDatabases) {
+		return
+	}
+	c.lastDatabases = cur
+	c.sec.Policy.SetDatabaseMap(dc.Databases)
+	log.Info("Database assignments changed by dynamic config", zap.Int("databases", len(dc.Databases)))
+}
+
+// applySnapshot puts a set read from the metadata store in force, or refuses all of it: it is checked first, and only
+// when everything is valid are the users replaced and the settings handed to the dynamic configuration.
+func (c *Config) applySnapshot(d *proxy.Dynamic, s *metadata.Snapshot) error {
+	raw, err := json.Marshal(s.Settings)
+	if err != nil {
+		return err
+	}
+	var dc proxy.DynamicClusters
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields() // a misspelled setting is an error, not a setting that silently does nothing
+	if err := dec.Decode(&dc); err != nil {
+		return fmt.Errorf("settings: %w", err)
+	}
+	if dc.Throttle != nil {
+		if err := throttle.Validate(*dc.Throttle); err != nil {
+			return fmt.Errorf("settings: throttle: %w", err)
+		}
+	}
+	if dc.Telemetry != nil && dc.Telemetry.Level != "" {
+		if _, err := telemetry.ParseLevel(dc.Telemetry.Level); err != nil {
+			return fmt.Errorf("settings: telemetry: %w", err)
+		}
+	}
+	if c.metaUsers {
+		if err := c.sec.Users.Replace(s.Users); err != nil {
+			return fmt.Errorf("users: %w", err)
+		}
+	}
+	d.Set(dc)
+	return nil
+}
+
+// Reload reads every configuration source again at once, instead of waiting for the next poll: the dynamic file or URL,
+// the users file and the metadata store. It returns what happened to each source and an error if any of them failed;
+// a source that fails keeps its previous settings. This is what the admin listener's POST /reload and SIGHUP do.
+func (c *Config) Reload(ctx context.Context) (map[string]string, error) {
+	out := map[string]string{}
+	var failed []string
+	record := func(name string, err error, ok string) {
+		if err != nil {
+			out[name] = "error: " + err.Error()
+			failed = append(failed, name)
+			return
+		}
+		out[name] = ok
+	}
+	if c.dynamic != "" && c.dyn != nil {
+		record("dynamic", c.dyn.PollNow(), "reloaded")
+	}
+	if c.sec != nil && c.sec.Users != nil && c.sec.Users.HasFile() {
+		record("users", c.sec.Users.ReloadNow(), fmt.Sprintf("reloaded, %d users", c.sec.Users.Len()))
+	}
+	if c.metaSource != nil {
+		record("metadata", c.metaSource.Reload(ctx), "reloaded")
+	}
+	if len(out) == 0 {
+		out["none"] = "no dynamic file, users file or metadata store is configured"
+	}
+	if len(failed) > 0 {
+		return out, fmt.Errorf("not reloaded: %s", strings.Join(failed, ", "))
+	}
+	return out, nil
 }
 
 // newRecorder builds the telemetry recorder from the flags. It returns nil when neither telemetry nor the admin
@@ -317,6 +426,8 @@ func parseFlags() (*Config, error) {
 	var honorReads bool
 	var ndjsonMB, ndjsonKeep int
 	var dynamicPoll, usersPoll time.Duration
+	var metaURI, metaDB, proxyID, metaCache string
+	var metaPoll time.Duration
 	flag.StringVar(&network, "network", "tcp4", "One of: tcp, tcp4, tcp6, unix or unixpacket")
 	flag.StringVar(&username, "username", "", "MongoDB username")
 	flag.StringVar(&password, "password", "", "MongoDB password")
@@ -339,12 +450,17 @@ func parseFlags() (*Config, error) {
 	flag.BoolVar(&telNoLog, "telemetry-no-log", false, "Do not write telemetry records to the log")
 	flag.IntVar(&telSlowMs, "telemetry-slow-ms", 100, "With level requests: always record requests slower than this many milliseconds")
 	flag.Float64Var(&telSample, "telemetry-sample", 0.01, "With level requests: share of the other requests that are recorded")
-	flag.StringVar(&adminAddr, "admin", "", "Address of the admin HTTP listener: /healthz /metrics /status /telemetry/stream (e.g. 127.0.0.1:9100)")
+	flag.StringVar(&adminAddr, "admin", "", "Address of the admin HTTP listener: /healthz /metrics /status /telemetry/stream, and POST /reload (e.g. 127.0.0.1:9100)")
 	flag.StringVar(&adminToken, "admin-token", "", "Bearer token required by the admin listener (except /healthz)")
 	flag.StringVar(&dbPattern, "app-db-pattern", "", "Regexp that maps a database name to an app when the client sent no appName (e.g. '^app_(\\d+)$')")
 	flag.StringVar(&dbTemplate, "app-db-template", "app-$1", "Template for the app name built from -app-db-pattern")
 	flag.BoolVar(&statsdAppTag, "statsd-app-tag", false, "Add an app:<name> tag to the StatsD metrics")
 	flag.BoolVar(&honorReads, "honor-read-preference", true, "Send a read that carries a read preference other than primary (from the connection string or the query of the app) to a server that matches it (a secondary). Set to false to send every request to the primary. Per cluster address: \"ReadPreference\" in the dynamic file")
+	flag.StringVar(&metaURI, "metadata-uri", "", "MongoDB URI of the metadata store that holds this proxy's settings and the users (use ${NAME} to read it from the environment, so that the password is not on the command line)")
+	flag.StringVar(&metaDB, "metadata-db", metadata.DefaultDB, "Database of the metadata store")
+	flag.StringVar(&proxyID, "proxy-id", "", "Name of this proxy in the metadata store: its settings document is the one with this _id (required with -metadata-uri)")
+	flag.StringVar(&metaCache, "metadata-cache", "", "File where the last good set from the metadata store is kept (mode 0600); a proxy that starts while the store is down starts with it")
+	flag.DurationVar(&metaPoll, "metadata-poll-interval", metadata.DefaultPoll, "How often the metadata store is read again (1s to 24h)")
 	flag.IntVar(&maxApps, "max-apps", 2000, "Most distinct app names tracked per cluster; further names are counted as _overflow (0: no limit)")
 	sf.register()
 	tf.register()
@@ -357,6 +473,7 @@ func parseFlags() (*Config, error) {
 	stats = expandEnv(stats)
 	loglevel = expandEnv(loglevel)
 	dynamic = expandEnv(dynamic)
+	metaURI, metaDB, proxyID, metaCache = expandEnv(metaURI), expandEnv(metaDB), expandEnv(proxyID), expandEnv(metaCache)
 	telLevel = expandEnv(telLevel)
 	telNDJSON = expandEnv(telNDJSON)
 	adminAddr = expandEnv(adminAddr)
@@ -394,6 +511,17 @@ func parseFlags() (*Config, error) {
 	}
 	if err = proxy.ValidatePollInterval("-auth-users-poll-interval", usersPoll); err != nil {
 		return nil, err
+	}
+	meta := metadata.Options{URI: metaURI, DB: metaDB, ProxyID: proxyID, CachePath: metaCache, Poll: metaPoll}
+	if metaURI != "" {
+		if dynamic != "" {
+			return nil, errors.New("-metadata-uri and -dynamic are alternatives: the settings come from the metadata store or from a file or URL")
+		}
+		if err = meta.Validate(); err != nil {
+			return nil, err
+		}
+	} else if proxyID != "" || metaCache != "" || sf.usersFromMetadata {
+		return nil, errors.New("-proxy-id, -metadata-cache and -auth-metadata-users need -metadata-uri")
 	}
 	if dbPattern != "" {
 		if tel.dbPattern, err = regexp.Compile(dbPattern); err != nil {
@@ -472,6 +600,8 @@ func parseFlags() (*Config, error) {
 		honorReads:  honorReads,
 		dynamicPoll: dynamicPoll,
 		usersPoll:   usersPoll,
+		meta:        meta,
+		metaUsers:   sf.usersFromMetadata,
 	}, nil
 }
 
