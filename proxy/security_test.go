@@ -340,6 +340,56 @@ func TestScramLoginIdentityAndDatabaseRules(t *testing.T) {
 	_, _ = own2.DeleteMany(ctx, bson.D{{}})
 }
 
+func TestAppWithSeveralDatabases(t *testing.T) {
+	rec := newRec()
+	users := writeUsers(t, map[string]string{"app-0007": "seven-pw", "app-0008": "eight-pw"}, nil)
+	policy := &auth.Policy{DBPattern: regexp.MustCompile(`^app_(\d+)$`), DBTemplate: "app-$1"}
+	sec := &Security{Limits: DefaultLimits(), Users: users, EnforceDB: true, Policy: policy, MaxAuthFailures: 100}
+	port := startSecureProxy(t, rec, sec)
+
+	c7, err := scramClient(t, port, "app-0007", "seven-pw")
+	assert.Nil(t, err)
+	defer func() { _ = c7.Disconnect(ctx) }()
+	main7 := c7.Database("app_0007").Collection("orders")
+	reports := c7.Database("app_0007_reports").Collection("daily")
+	defer func() { _, _ = main7.DeleteMany(ctx, bson.D{{}}); _ = c7.Database("app_0007_reports").Drop(ctx) }()
+	_, _ = main7.DeleteMany(ctx, bson.D{{}})
+	_, err = main7.InsertOne(ctx, bson.D{{Key: "n", Value: 1}})
+	assert.Nil(t, err)
+
+	// without an assignment the second database is not the app's
+	_, err = reports.InsertOne(ctx, bson.D{{Key: "n", Value: 1}})
+	assert.True(t, isUnauthorized(err), "before the assignment: %v", err)
+
+	// the assignment arrives with the dynamic configuration: the same connection may use the database from then on
+	policy.SetDatabaseMap(map[string]string{"app_0007_reports": "app-0007"})
+	_, err = reports.InsertOne(ctx, bson.D{{Key: "n", Value: 1}})
+	assert.Nil(t, err, "assigned database")
+
+	// an aggregation of the app's own database may write into its other database
+	cur, err := main7.Aggregate(ctx, mongo.Pipeline{{{Key: "$merge", Value: bson.D{{Key: "into", Value: bson.D{{Key: "db", Value: "app_0007_reports"}, {Key: "coll", Value: "merged"}}}}}}})
+	assert.Nil(t, err, "$merge into an owned database")
+	if cur != nil {
+		_ = cur.Close(ctx)
+	}
+	n, err := c7.Database("app_0007_reports").Collection("merged").CountDocuments(ctx, bson.D{})
+	assert.Nil(t, err)
+	assert.EqualValues(t, 1, n, "the merged document arrived")
+
+	// not another app's database, and not admin
+	_, err = main7.Aggregate(ctx, mongo.Pipeline{{{Key: "$merge", Value: bson.D{{Key: "into", Value: bson.D{{Key: "db", Value: "app_0008"}, {Key: "coll", Value: "stolen"}}}}}}})
+	assert.True(t, isUnauthorized(err), "$merge into another app's database: %v", err)
+	_, err = main7.Aggregate(ctx, mongo.Pipeline{{{Key: "$out", Value: bson.D{{Key: "db", Value: "admin"}, {Key: "coll", Value: "x"}}}}})
+	assert.True(t, isUnauthorized(err), "$out into admin: %v", err)
+
+	// the assignment is taken away: the connection that used the database is refused at once (nothing stale is cached)
+	policy.SetDatabaseMap(nil)
+	_, err = reports.InsertOne(ctx, bson.D{{Key: "n", Value: 2}})
+	assert.True(t, isUnauthorized(err), "after the assignment is removed: %v", err)
+	_, err = main7.InsertOne(ctx, bson.D{{Key: "n", Value: 2}})
+	assert.Nil(t, err, "the app's own database still works")
+}
+
 func TestFailedLoginsCloseTheConnection(t *testing.T) {
 	rec := newRec()
 	users := writeUsers(t, map[string]string{"app-0007": "seven-pw"}, nil)
