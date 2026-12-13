@@ -352,8 +352,16 @@ func TestAppWithSeveralDatabases(t *testing.T) {
 	defer func() { _ = c7.Disconnect(ctx) }()
 	main7 := c7.Database("app_0007").Collection("orders")
 	reports := c7.Database("app_0007_reports").Collection("daily")
-	defer func() { _, _ = main7.DeleteMany(ctx, bson.D{{}}); _ = c7.Database("app_0007_reports").Drop(ctx) }()
-	_, _ = main7.DeleteMany(ctx, bson.D{{}})
+	// clean up straight at the upstream: through the proxy the app has lost the second database by the end of the test
+	direct, err := mongo.Connect(ctx, options.Client().ApplyURI(upstreamURI()))
+	assert.Nil(t, err)
+	defer func() { _ = direct.Disconnect(ctx) }()
+	cleanup := func() {
+		_ = direct.Database("app_0007_reports").Drop(ctx)
+		_, _ = direct.Database("app_0007").Collection("orders").DeleteMany(ctx, bson.D{{}})
+	}
+	cleanup()
+	defer cleanup()
 	_, err = main7.InsertOne(ctx, bson.D{{Key: "n", Value: 1}})
 	assert.Nil(t, err)
 
