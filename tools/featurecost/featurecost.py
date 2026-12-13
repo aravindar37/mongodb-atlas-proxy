@@ -257,6 +257,8 @@ def main():
             rows.append({"config": name, "note": note, "error": str(e)[:300]})
         json.dump(rows, open(os.path.join(args.out, "results.json"), "w"), indent=1)
     sh(args, args.proxy, "sudo systemctl stop %s; true" % UNIT, check=False)
+    if args.stage == "churn":
+        return
     cols = ["config", "ok_tps", "errors", "dropped", "p50_ms", "p95_ms", "p99_ms", "max_ms", "proxy_cpu_us_per_op", "proxy_cpu_percent_of_one_core", "host_busy_percent", "host_steal_percent", "rss_peak_mb"]
     with open(os.path.join(args.out, "results.md"), "w") as f:
         f.write("| " + " | ".join(cols) + " |\n|" + "---|" * len(cols) + "\n")
