@@ -440,7 +440,7 @@ What an app sees when something is wrong: an invalid read preference (unknown mo
 **What to know about it**
 
 * **A secondary can be behind.** Reads from it can be stale, and an app that writes and reads right after may not see its own write unless it uses a causally consistent session. The proxy does not check replication lag itself; apps that care can set `maxStalenessSeconds` (90 or more), which the server selection honors.
-* **Few apps ask for secondaries.** Apps that send no read preference never will; for them this changes nothing. Overriding an app's preference from the proxy (read routing by policy) is not built.
+* **Few apps ask for secondaries.** Apps that send no read preference never will; for them this changes nothing. Overriding an app's preference from the proxy (read routing by policy) is not planned: the proxy always honours the app's own read preference, and an app that sends none reads from the primary.
 * **More Atlas connections.** The proxy keeps a pool to every member it reads from, so connections to Atlas grow, up to the pool size per member (100 by default; `maxPoolSize` in the Atlas URI) and the cost of an idle pool is a few connections per server. Check the Atlas connection limit of your tier.
 * **Failover stays inside the proxy.** With `primaryPreferred` or `secondaryPreferred` an app keeps reading when the primary is down; writes wait for the new primary, and the retryable write of the driver is absorbed (tested: 2,000 writes through a step-down, none failed).
 * **It is visible.** The telemetry of each app counts requests by target (`primary`, `secondary`) in `/status` and in the telemetry windows, and the StatsD metrics have an `address` tag.
@@ -548,6 +548,8 @@ In a profile at about 2,400 requests per second the StatsD sender took about 4% 
 
 ## Driver and server compatibility
 
+The apps this proxy is meant for use the Node.js, Python or Java drivers, in versions that support MongoDB 8 and 9. The older versions and the other languages below are tested for reference only.
+
 Measured on 2026-12-13 with [tools/driver-matrix](tools/driver-matrix/README.md) (the proxy build of commit `b446bc1`: Go 1.26, MongoDB Go driver 1.17.10, in Docker in front of a local three-node replica set). Every driver version ran the same battery of 39 checks (fewer for the shells): handshake, CRUD, bulk writes, cursors and `getMore`, aggregation, indexes, error codes, write concerns and unacknowledged writes, transactions, causal sessions, retryable writes (the server fails one insert, or closes the connection, and the driver must retry and store the document once), change streams with resume, GridFS, a 10 MB document and 60 MB batches, 32 concurrent workers, reads from secondaries, URI options, SCRAM-SHA-256 logins, TLS and client certificates. The battery ran through the proxy and, as a control, straight to the primary of the same replica set; **a failure counts against the proxy only when the control passes**. The full table, with every driver version, every check and the reason for every failure, is in [tools/driver-matrix/results/matrix.md](tools/driver-matrix/results/matrix.md).
 
 ### Known compatible
@@ -590,7 +592,7 @@ This is an early project. It is used in load tests against Atlas and has not bee
 | Connection pooling, cursor and transaction pinning, retryable writes, change streams, GridFS, bulk writes, sessions | Inherited from mongobetween. Checked with a differential test suite (the same operations with and without the proxy, results compared) against MongoDB 5.0, 8.0 and Atlas; that suite is not part of this repository |
 | Per-app telemetry and the admin listener | Done |
 | `isMaster` / `hello` with real wire versions | Done. The proxy answers them only when they are sent to the `admin` database, which is what drivers do. From another database (for example `db.hello()` in `mongosh`) they are forwarded and the real replica set reply is returned. |
-| Reading from secondaries | **Built, on by default** (`-honor-read-preference=false` turns it off): reads that ask for a secondary go to a matching server; see [Reading from secondaries](#reading-from-secondaries). Overriding the preference of an app that sends none is not built. |
+| Reading from secondaries | **Built, on by default** (`-honor-read-preference=false` turns it off): reads that ask for a secondary go to a matching server; see [Reading from secondaries](#reading-from-secondaries). Overriding the preference of an app that sends none is not planned. |
 | Throttling of noisy apps | **Built**, in observe mode unless enforcement is switched on; see [Throttling](#throttling). One limiter per proxy process: with several proxies each has its own. |
 | Error replies for the proxy's own failures | **Built**: disabled writes, no cluster for an address, shutdown, no server, no connection and a broken upstream connection get an error reply and the connection stays open; see [When the proxy itself fails](#when-the-proxy-itself-fails). A request that waits for a pooled connection is bounded by `serverSelectionTimeoutMS` (30 s by default). It is not yet cancelled when the client disconnects. |
 | Sending each app's name to Atlas | **Not built.** Atlas sees the `appName` in the proxy's own connection string, not the apps' names. |

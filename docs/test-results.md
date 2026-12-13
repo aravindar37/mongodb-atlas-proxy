@@ -35,7 +35,7 @@ What was tested, how, and what came out, as of 2026-12-13. The usage of the prox
 | Cannot log in when logins are required | Java 3.11.3 and 3.12.14 | They send `buildInfo` before login; the proxy answers error 13. |
 | "Malformed authentication command" | Java 4.0.5 | The SCRAM exchange differs from what `auth/sasl.go` accepts (not analysed). |
 
-Documented refusals were confirmed with every driver (`replicaSet=`, SCRAM-SHA-1, no client certificate; `loadBalanced=true` is refused by new drivers and ignored by old ones); `compressors=` is accepted with no effect. pymongo 3.6.1 cannot talk to servers 5.1 and later, with or without the proxy; Ruby 2.14 sends no `$readPreference` for `secondaryPreferred`. The 157-case suite was not rerun on 6.0 and 7.0 and the shells ran on 8.0 only.
+The three findings are outside the drivers the apps use (Node.js, Python or Java versions that support MongoDB 8 and 9; plan decision D11), so they are recorded and not planned for. Documented refusals were confirmed with every driver (`replicaSet=`, SCRAM-SHA-1, no client certificate; `loadBalanced=true` is refused by new drivers and ignored by old ones); `compressors=` is accepted with no effect. pymongo 3.6.1 cannot talk to servers 5.1 and later, with or without the proxy; Ruby 2.14 sends no `$readPreference` for `secondaryPreferred`. The 157-case suite was not rerun on 6.0 and 7.0 and the shells ran on 8.0 only.
 
 ## Secondary reads
 
@@ -101,4 +101,4 @@ Prometheus and Grafana were installed on the simulator host (`tools/dashboard`),
 
 ## Not tested
 
-Languages with no probe in the driver matrix (C#/.NET, PHP, Rust, C++, Swift, Scala) and ODMs; the suite on Atlas with the current build; the p99 overhead target; the proxy under enforced authentication and TLS on EC2; more than one proxy instance; a 24-hour soak; failover on Atlas (the step-down test ran on the local replica set); the proxy's CPU credit balance; load on the Atlas secondaries.
+MongoDB 9 (servers up to 8.0.40 were used) and the driver versions that support it; how Java drivers react to a refusal (`tools/driver-check` has probes for Node.js, Python and mongosh only); ODMs; the suite on Atlas with the current build; the p99 overhead target; the proxy under enforced authentication and TLS on EC2; more than one proxy instance; a 24-hour soak; failover on Atlas (the step-down test ran on the local replica set); the proxy's CPU credit balance; load on the Atlas secondaries.
