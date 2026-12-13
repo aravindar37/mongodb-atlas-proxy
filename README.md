@@ -388,7 +388,7 @@ The newer drivers retry an overload error by themselves when it has both labels,
 
 ### What it does not do
 
-* The limits are per proxy process. With several proxies behind a load balancer, each applies its own limit, so give each its share (the limit divided by the number of proxies) or send an app always to the same proxy.
+* The limits are per proxy process. With several proxies, each applies its own limit, so give each its share (the limit divided by the number of proxies); when one proxy dies the others get its traffic under the same limits.
 * It limits requests, not the cost of one: a single slow query counts as one operation. `max_inflight` is what holds slow queries back.
 * The cost of a decision is about 0.1 µs of CPU and no allocation (measured on a laptop).
 
@@ -583,7 +583,14 @@ MongoDB servers: **4.4.30, 5.0.33, 6.0.28, 7.0.50 and 8.0.40** each ran a set of
 
 C#/.NET, PHP, Rust, C++, Swift and Scala drivers; Kotlin (it uses the Java driver) and the ODMs and frameworks over the drivers (Mongoose, Spring Data, Motor, Beanie, Prisma and so on); Java before 3.11, Node before 3.3, Python before 3.6, Go before 1.7; Atlas itself (the matrix runs against local MongoDB servers: no `mongodb+srv`, no Atlas TLS, no Atlas-only commands; see [the Atlas run of the differential suite](#mongodb-api-compatibility-test)); and each driver version on more than one runtime. The result of a driver version applies to the calls the checks make; an app that uses other calls of the same driver is not covered. To test your own driver version: `tools/driver-matrix/install.py`, `run.py`, `report.py`.
 
+## Several proxy instances
+
+Run two or more instances for availability and give the apps **all of them in the connection string** (a driver seed list, for example `mongodb://10.0.19.11:27016,10.0.17.165:27016/?appName=orders`), not a load balancer in front of them. The proxy presents itself as a `mongos`, so drivers treat the list as several routers: they spread the operations, pin each cursor and each transaction to the instance that started it, retry a short operation on another instance when one dies, and use an instance again when it is back. The pins live in the memory of one instance, so a `getMore` that reaches another instance (which happens behind a TCP load balancer, where a new connection can land anywhere) is sent by the read preference and failed 18 of 25 times for cursors that read from a secondary in a test.
+
+What to expect when an instance dies: short operations are retried by the driver; cursors that were open on it fail (they cannot move), and so do transactions pinned to it (a manual transaction fails after the driver's server selection timeout, about 16 s in the test, with `TransientTransactionError`, so the app should retry the whole transaction, which the drivers' callback APIs do). Throttling limits, pools to Atlas and telemetry are per instance: divide the limits by the number of instances, check that instances times pool size stays under the Atlas connection limit, and let Prometheus scrape every instance (the dashboard sums them). Every instance needs the same configuration: the same dynamic file and users file, or the same [metadata store](#settings-and-users-in-a-metadata-store) with a proxy id each. Measurements and the open points are in [docs/test-results.md](docs/test-results.md#two-proxies-behind-a-driver-seed-list-2026-12-14) and [docs/design-notes.md](docs/design-notes.md#several-proxy-instances).
+
 ## Status
+
 
 This is an early project. It is used in load tests against Atlas and has not been proven in production by this project. What works and what does not:
 
@@ -600,7 +607,7 @@ This is an early project. It is used in load tests against Atlas and has not bee
 | Client authentication and TLS on the listener | **Built, off by default**: SCRAM-SHA-256 logins or client certificates, per-app database rules and listener limits; see [Securing the listener](#securing-the-listener). Without these flags the proxy accepts plain connections and holds the Atlas credentials itself, so run it only inside a trusted network. |
 | `replicaSet=` and `loadBalanced=true` in client connection strings | Not supported, see above |
 
-**Sizing.** In a local test with 300 client connections (a mix of reads, inserts and updates against a local MongoDB, without TLS), the proxy used about 0.45 of a CPU core and 62 MB of memory at 2,400 requests per second, and 1.1 cores at 9,000 requests per second. Eight concurrent scans of a 300 MB collection with 16 MB batches took the process to 290 MB: memory follows the number of large replies in flight. These are indicative figures from one laptop, not guarantees. A starting point for a deployment is 2 vCPU and 4 GiB per instance, with at least two instances behind a load balancer.
+**Sizing.** In a local test with 300 client connections (a mix of reads, inserts and updates against a local MongoDB, without TLS), the proxy used about 0.45 of a CPU core and 62 MB of memory at 2,400 requests per second, and 1.1 cores at 9,000 requests per second. Eight concurrent scans of a 300 MB collection with 16 MB batches took the process to 290 MB: memory follows the number of large replies in flight. These are indicative figures from one laptop, not guarantees. A starting point for a deployment is 2 vCPU and 4 GiB per instance, with at least two instances (see [Several proxy instances](#several-proxy-instances)). On a t3.micro, measured on EC2, the proxy costs about 167 microseconds of CPU per operation whatever features are on (4,000 operations per second is two thirds of one core), and a new connection about 0.6 ms, or about 3 ms with TLS; see [the measurement](docs/test-results.md#what-each-feature-costs-on-the-proxy-host-2026-12-14).
 
 ## Testing
 
@@ -613,6 +620,8 @@ What was tested beyond the automated tests, and what came out (compatibility, dr
 The code builds with Go 1.26 (`go.mod` names the toolchain, so `go` fetches it when needed). `make lint` needs golangci-lint v2 built with that Go, and `make vuln` needs [`govulncheck`](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck); CI runs both, and the build fails when the code calls a function with a known vulnerability.
 
 The tests of secondary reads and failover need a real replica set. `tools/replicaset/up.sh` starts three MongoDB servers in Docker (one tagged `nodeType: ANALYTICS`, like an Atlas analytics node) and `tools/replicaset/test.sh` runs the tests in a container on their network; `tools/replicaset/down.sh` removes them. Without `MONGO_RS_URI` these tests are skipped, so `make test` is not affected.
+
+`tools/lbcheck` runs transactions and cursors through one or several proxies (a seed list or a load balancer), a soak, and a mode that kills a proxy while many long cursors and transactions are open; `tools/featurecost` measures what each feature costs on the proxy host (task B9, see [the results](docs/test-results.md#what-each-feature-costs-on-the-proxy-host-2026-12-14)).
 
 `tools/writeload` is a small open-loop write generator for load tests of the proxy and of a cluster, without the simulation engine (see [its README](tools/writeload/README.md)). On EC2, two instances (one per cluster) wrote 3,000 to 6,000 operations per second through the proxy with no error; the proxy process used 0.53 to 0.91 of one core on a t3.micro.
 

@@ -1,58 +1,44 @@
-# Design notes: changes that are not built yet
+# Design notes: changes that are not built yet, and what is left of those that are
 
-Assessments written on 2026-12-13 for changes that are still to do. They are analysis and recommendations, not decisions; decisions and tasks are tracked in the project plan. When a change is built, its behaviour moves to the [README](../README.md) and this note is trimmed.
+Assessments for changes that are still to do, written on 2026-12-13 and revised on 2026-12-14. They are analysis and recommendations, not decisions; decisions and tasks are tracked in the project plan. When a change is built, its behaviour moves to the [README](../README.md) and this note is trimmed to what is left.
 
-**Contents:** [A metadata database for users and settings](#a-metadata-database-for-users-and-settings) · [Several proxy instances](#several-proxy-instances) · [Apps with several databases](#apps-with-several-databases) · [Switching authentication on and enforcing throttling](#switching-authentication-on-and-enforcing-throttling) · [Slow requests and batch sizes in the dashboard](#slow-requests-and-batch-sizes-in-the-dashboard)
-
-## A metadata database for users and settings
-
-**Goal.** Keep the apps' users and the proxy's settings in a MongoDB collection, refreshed every few minutes and on demand, instead of files that must be edited on each host. Each proxy has a `proxy_id` in its startup configuration, together with the metadata URL, database name and collection name, and reads the documents for its own id (shared defaults, overridden by a document for the id).
-
-**What exists today.** The `-dynamic` file or `http(s)` URL (polled every 10 s, configurable from 1 s to 24 h) holds the throttle setup, per-cluster `DisableWrites`, `RedirectTo` and `ReadPreference`, and telemetry on/off and level. The users file (`-auth-users`) is re-read when it changes. There is no endpoint to force a reload and no SIGHUP handler. The database-name pattern, the slow-request threshold and the sample rate are startup flags.
-
-**Parameters that can move out of the service's environment** (recommendation):
-
-| Move to the database | Keep in the startup configuration |
-|---|---|
-| Users: name, SCRAM verifier, allowed databases (and the databases of certificate identities) | `proxy_id`, the metadata URL, database and collection, and the credential for them |
-| The `throttle` setup: default, rules, per-app entries, `_unknown`, enforce, reject reply | The Atlas URIs and their credentials, TLS certificate and key paths, the admin token |
-| Per cluster: `DisableWrites`, `RedirectTo`, `ReadPreference` | Listener addresses, `-allow-cidr`, limits on clients, sink paths and rotation |
-| Telemetry on/off and level, and (after the live-threshold change) the slow threshold and sample rate | Pool size and `serverSelectionTimeoutMS` (part of the Atlas URI; the pool is built at start) |
-| The database-name pattern and template, and an explicit database-to-app map | |
-
-**Direct database call from the proxy, or an HTTP endpoint:**
-
-| | The proxy reads the database itself | The proxy reads an HTTP endpoint of a small config service |
-|---|---|---|
-| For | No extra service; the Go driver is already in the binary; one document per proxy id | The database credential stays in the service; the service can build a per-proxy view, authenticate, log and rate-limit; the proxy already reads an `https` URL for the dynamic file |
-| Against | The proxy needs a credential for the metadata database; a new failure and attack surface in a process that must stay up; the database can be the Atlas cluster the proxy fronts (one outage hits both) and must not be reached through the proxy itself | One more service to run, secure and make highly available; the users file cannot be read from a URL yet |
-| Either way | A start-up failure needs a rule (below); a poll every 10 minutes means a revoked app keeps access for up to 10 minutes; SCRAM verifiers in a database need TLS, a read-only least-privilege user and an audit trail; a bad document must be rejected as a whole and the previous one kept | |
-
-**Rules to settle either way.** Keep the last good configuration in a local file and use it if the database or service is down at start (fail closed only for users never seen). Poll every 10 s to 10 minutes (configurable) and reload at once on request. Version every document and log the version applied. Apply atomically.
-
-**Recommendation.** Keep the proxy reading files and an optional URL, put the database behind a small sync job or service that writes them atomically, and add a reload endpoint (`POST` on the admin listener, behind the token, plus SIGHUP). That needs no new client code in the proxy and keeps the metadata credential out of it. A native database source is the alternative if a separate service is not wanted.
+**Contents:** [Several proxy instances](#several-proxy-instances) · [The metadata store: what is left](#the-metadata-store-what-is-left) · [Apps with several databases: what is left](#apps-with-several-databases-what-is-left) · [Switching authentication on and enforcing throttling](#switching-authentication-on-and-enforcing-throttling) · [Slow requests and batch sizes in the dashboard](#slow-requests-and-batch-sizes-in-the-dashboard)
 
 ## Several proxy instances
 
-* **Limits are per instance.** Give each instance its share (the limit divided by the number of instances), or send an app always to the same instance. A shared limiter (Redis) is out of scope.
-* **Atlas connections multiply.** Each instance has its own pool per cluster: instances times pool size per node must stay under the connection limit of the tier.
-* **Telemetry is per instance.** Prometheus needs one target per instance and an `instance` label; the dashboard sums or filters by it.
-* **Configuration must reach every instance:** the same dynamic file, users file and (with the metadata database) documents; instances differ in `proxy_id`, listener address and share of the limits.
-* **Load balancer.** A TCP (network) load balancer with a health check on `/healthz` (503 when no primary is known). Client connections are long-lived, so adding an instance does not move existing ones; drain by stopping the listener. Preserve the source address if `-allow-cidr` is used.
-* **Kubernetes** adds a service for the listeners, a readiness probe on `/healthz`, secrets for the Atlas URIs and the token, and annotations or a headless service for Prometheus.
+**Decision (2026-12-14): the apps list every instance in their connection string; there is no load balancer in the path.** The reason is measured (see [the test results](test-results.md#two-proxies-behind-a-driver-seed-list-2026-12-14)). The proxy keeps the pins of cursors and of transactions in memory, per instance. A driver pins a cursor, and a transaction, to the `mongos` that started it, and the proxy presents itself as a `mongos`, so with a seed list every `getMore` and every statement of a transaction reaches the instance that has the pin. Behind a TCP load balancer (HAProxy in `mode tcp`) a `getMore` on a new connection can reach another instance, which has no pin and sends the request by the read preference. Cursors and transactions on the primary still worked (the primary holds the state), but 18 of 25 cursors that read from a secondary failed with `CursorNotFound`.
 
-## Apps with several databases
+What a seed list does, and what to expect:
 
-* With logins, an app's databases are the list in its users-file entry, and each command may use any of them. What fails today is an aggregation or `mapReduce` that names a second database, even one that the app owns, and any `listDatabases` (refused for every app).
-* A certificate identity has no users-file entry, so its only database rule is the one `-app-db-pattern`; a second database cannot be allowed.
-* Stages that the proxy does not know are not checked for a database name.
-* Options: allow a cross-database stage when the named database is owned by the same app; add an explicit database-to-app map (also useful for the metadata database); decide whether `listDatabases` may return only the app's own databases (needs a reply filter) or stays refused.
+* **Selection.** Each driver checks every proxy every 10 s (the proxy sends no streaming heartbeat) and sends each operation to one of those within 15 ms of the fastest, preferring the one with fewer operations in flight. The split between two instances was 50.1% and 49.9%.
+* **A proxy dies.** Short operations never noticed (no error in 500 operations over a 5-minute run); the driver retried the one that was in flight. Operations that were open on the dead proxy fail: of 40 cursors, 16 (the ones on that proxy) failed with a lost connection at once; of 20 manual transactions, 12 failed about 16 s after the kill with a server selection timeout labelled `TransientTransactionError`; 20 transactions through the driver's callback API all committed, 9 after a retry. Apps with long cursors or manual transactions need a retry of the whole operation.
+* **A proxy comes back.** The driver used it again within 5 to 8 s of the start; it reached about 42% of the traffic over the next minute, while its pool to Atlas filled.
+* **Limits are per instance.** A limit of 50 operations per second per app is 50 on each instance, up to 100 for an app that spreads over two. When one instance dies the other gets all of the traffic and its limits are the same, so an app that was inside its limit on two instances can be refused on one. Give each instance its share (the limit divided by the number of instances), or accept that a failover can refuse an app that is near its limit. A shared limiter (Redis) is out of scope.
+* **Atlas connections multiply.** Each instance has its own pool per cluster: instances times pool size per server must stay under the connection limit of the tier (`maxPoolSize=200` is 600 or more per instance and cluster).
+* **Telemetry is per instance.** Prometheus needs one target per instance (the scrape adds `instance`); the dashboard's queries sum across instances, so the combined view needs no change. A row per instance (is it up, how much traffic) is still to do.
+* **Configuration must reach every instance:** the same dynamic file and users file, or the same metadata store (the documents differ only by proxy id).
+* **Unacknowledged writes (`w:0`)** have no ordering across connections, so two writes in a row can arrive in either order through two instances: the compatibility case B32 failed in 5 of 8 runs through a seed list and in 0 of 16 through one instance. That is how a `mongos` pair behaves too.
+* **Kubernetes** adds a headless service (so that each pod can be put in the seed list, or an SRV record that lists the pods: drivers re-read the SRV record), a readiness probe on `/healthz` (503 when no primary is known), secrets for the Atlas URIs and the token, and a termination grace period (the proxy answers a shutdown with a retryable error). Not tried.
+* **A load balancer** is still an option for apps that cannot list several hosts: use `mode tcp`, long idle timeouts, and source-IP stickiness for the apps that read from secondaries (a stick table, shared with `peers` between load balancers). It was installed and measured (`HAProxy` on a t3.micro) and is not used.
+
+## The metadata store: what is left
+
+Built: see [Settings and users in a metadata store](../README.md#settings-and-users-in-a-metadata-store). What is left:
+
+* The test used the same Atlas user for the metadata cluster and the data clusters. Use a user that can only read `proxy_meta.settings` and `proxy_meta.users`, keep the metadata cluster apart from the data it protects, and decide who may write to it (the documents hold password verifiers and the throttle limits).
+* Start-up with the store down waits for the driver's 10 s server selection before it falls back to the cache; a shorter fallback or a retry in the background is possible.
+* A change to the store is seen at the next poll or at `POST /reload`; there is no push. A revoked user keeps open connections until they close.
+* No audit trail of who changed a document; `version` and `updatedAt` are written by the tool and are not enforced.
+
+## Apps with several databases: what is left
+
+Built: see [Keeping an app to its own databases](../README.md#keeping-an-app-to-its-own-databases--enforce-db). What is left: `listDatabases` is refused for every app. Answering it for an app would mean filtering the reply (the proxy forwards the original bytes of a reply) or adding a `filter` to the request; an app that needs its databases knows their names. Decide separately if an app turns out to need it.
 
 ## Switching authentication on and enforcing throttling
 
-* Every app changes its connection string (user, password, TLS, `authSource`), so roll out in batches with the unauthenticated listener still open, then close it.
+* Every app changes its connection string (user, password, TLS, `authSource`), so roll out in batches with the unauthenticated listener still open, then close it. The users can now come from the metadata store (`-auth-metadata-users`), which removes the users file on every host.
 * With logins the apps' `appName` is ignored: identities must match the names used in the throttle setup and in telemetry.
-* A TLS handshake costs about 0.25 ms of CPU per new connection (laptop figure; to be measured on the proxy host). A failed login is held 250 ms.
+* A TLS handshake costs about 0.25 ms of CPU per new connection (laptop figure); the cost of TLS and of logins on the proxy host is in the [cost measurement](test-results.md#what-each-feature-costs-on-the-proxy-host-2026-12-14). A failed login is held 250 ms.
 * A limit keyed on `appName` can be used against another app until logins are required, so enforce real limits after authentication is on.
 * Enforced limits turn excess traffic into code 463 errors that the app sees; apps in `delay` mode see added latency instead, up to the maximum delay. An app whose first transaction statement is refused logs a `NoSuchTransaction` error from its abort.
 
