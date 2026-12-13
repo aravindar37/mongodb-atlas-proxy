@@ -251,9 +251,13 @@ func TestServerSelectionTimeoutDefaultsToTheDriversAndComesFromTheURI(t *testing
 func TestWaitForAPooledConnectionIsBounded(t *testing.T) {
 	// a one-connection pool, and a document for $where to sleep on
 	up := connectUpstream(t, upstreamURI()+"?maxPoolSize=1&minPoolSize=0&serverSelectionTimeoutMS=400")
-	seed := setupClient(t, "localhost", 27017)
+	// the same server as the proxy's upstream: localhost, or mongo1 when CI runs the tests in a container next to the services
+	seed, err := mongo.Connect(ctx, options.Client().ApplyURI(upstreamURI()))
+	if !assert.Nil(t, err) {
+		return
+	}
 	defer func() { _ = seed.Disconnect(ctx) }()
-	_, err := seed.Database("test").Collection("failure_test").InsertOne(ctx, bson.D{{Key: "a", Value: 1}})
+	_, err = seed.Database("test").Collection("failure_test").InsertOne(ctx, bson.D{{Key: "a", Value: 1}})
 	assert.Nil(t, err)
 	port := startFailureProxy(t, nil, func(int) *mdbap.Mongo { return up })
 
