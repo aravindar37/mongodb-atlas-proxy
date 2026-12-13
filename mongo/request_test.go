@@ -39,7 +39,7 @@ func TestClassifyOpMsg(t *testing.T) {
 		{"getMore", bson.D{{Key: "getMore", Value: int64(5)}, {Key: "collection", Value: "users"}, {Key: "$db", Value: "x"}}, "getMore", ClassRead, "x", ""},
 		{"commit", bson.D{{Key: "commitTransaction", Value: 1}, {Key: "$db", Value: "admin"}}, "commitTransaction", ClassTxn, "admin", ""},
 		{"ping", bson.D{{Key: "ping", Value: 1}, {Key: "$db", Value: "admin"}}, "ping", ClassHandshake, "admin", ""},
-		{"endSessions", bson.D{{Key: "endSessions", Value: bson.A{}}, {Key: "$db", Value: "admin"}}, "endSessions", ClassOther, "admin", ""},
+		{"endSessions", bson.D{{Key: "endSessions", Value: bson.A{}}, {Key: "$db", Value: "admin"}}, "endSessions", ClassHandshake, "admin", ""},
 		{"unknown command", bson.D{{Key: "somethingNew", Value: 1}, {Key: "$db", Value: "x"}}, "somethingNew", ClassOther, "x", ""},
 	}
 	for _, tc := range tests {

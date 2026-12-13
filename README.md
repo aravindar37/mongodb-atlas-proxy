@@ -59,6 +59,10 @@ Usage: mongodb-atlas-proxy [OPTIONS] address1=uri1 [address2=uri2] ...
     	Identify an app by the common name of its client certificate (needs -tls-client-ca)
   -auth-users string
     	Users file: clients must log in with SCRAM-SHA-256 as an app (see the hash-password command)
+  -auth-users-poll-interval duration
+    	How often the -auth-users file is checked for changes (1s to 24h) (default 10s)
+  -dynamic-poll-interval duration
+    	How often the -dynamic file or URL is read again (1s to 24h) (default 10s)
   -dynamic string
     	File or URL to query for dynamic configuration
   -enable-sdam-logging
@@ -99,6 +103,10 @@ Usage: mongodb-atlas-proxy [OPTIONS] address1=uri1 [address2=uri2] ...
     	One of: counts, latency, requests (requests also records errors, slow requests and a sample) (default "latency")
   -telemetry-ndjson string
     	Write telemetry records as NDJSON to this file ('-' for stdout)
+  -telemetry-ndjson-keep int
+    	Rotated NDJSON telemetry files to keep besides the current one (0: delete a full file); disk used is at most (keep+1) x max-mb (default 1)
+  -telemetry-ndjson-max-mb int
+    	Size in MB at which the NDJSON telemetry file is rotated (0: never rotate) (default 100)
   -telemetry-no-log
     	Do not write telemetry records to the log
   -telemetry-sample float
@@ -173,6 +181,7 @@ mongodb://proxy-host:27016/app_0007?appName=app-0007
 - **Do not set `replicaSet=`.** A driver that is told to expect a replica set discards a `mongos`, and no request is ever sent. This matters because Atlas's own connection string contains `replicaSet=`, and `mongodb+srv` URIs add it from DNS.
 - **Do not set `loadBalanced=true`.** The handshake fails.
 - `directConnection=true`, `retryWrites`, `readPreference=...` and several hosts in the URI work.
+- Which drivers and versions work, and which do not: [Driver and server compatibility](#driver-and-server-compatibility).
 
 ## Starting the proxy: with and without authentication
 
@@ -267,7 +276,7 @@ read -rs PASSWORD; printf '%s' "$PASSWORD" | mongodb-atlas-proxy hash-password -
 mongodb-atlas-proxy -auth-users users.json ':27016=${ATLAS_URI}'
 ```
 
-The app connects with `mongodb://app-0007:<password>@proxy-host:27016/app_0007?authMechanism=SCRAM-SHA-256&authSource=admin&appName=app-0007`. The users file is checked every 10 seconds and re-read when it changes, so adding an app needs no restart (a file that no longer parses is reported and the previous users stay in force). It is created with mode 0600; keep it that way. Only SCRAM-SHA-256 is offered (the `hello` reply lists it in `saslSupportedMechs`); a driver told to use SCRAM-SHA-1 or another mechanism is refused. An unknown user and a wrong password get the same answer, and a failed login is held for `-auth-fail-delay` (250 ms) and closes the connection after 5 failures.
+The app connects with `mongodb://app-0007:<password>@proxy-host:27016/app_0007?authMechanism=SCRAM-SHA-256&authSource=admin&appName=app-0007`. The users file is checked every 10 seconds (`-auth-users-poll-interval`, 1 s to 24 h) and re-read when it changes, so adding an app needs no restart (a file that no longer parses is reported and the previous users stay in force). It is created with mode 0600; keep it that way. Only SCRAM-SHA-256 is offered (the `hello` reply lists it in `saslSupportedMechs`); a driver told to use SCRAM-SHA-1 or another mechanism is refused. An unknown user and a wrong password get the same answer, and a failed login is held for `-auth-fail-delay` (250 ms) and closes the connection after 5 failures.
 
 **Client certificates (mutual TLS).** The common name of the certificate is the app name:
 
@@ -336,7 +345,7 @@ The limiter names the apps the way telemetry does ([Starting the proxy](#startin
 
 ### Limits per app, and changing them while it runs
 
-The flags give the default. Per-app limits come from the `throttle` part of the dynamic file (`-dynamic`), which the proxy re-reads every 10 seconds; a change replaces the whole throttling setup and takes effect with no restart, keeping the tokens that apps have earned. A configuration that does not parse or check is refused, with a warning in the log, and the previous one stays.
+The flags give the default. Per-app limits come from the `throttle` part of the dynamic file (`-dynamic`), which the proxy re-reads every 10 seconds (`-dynamic-poll-interval`); a change replaces the whole throttling setup and takes effect with no restart, keeping the tokens that apps have earned. A configuration that does not parse or check is refused, with a warning in the log, and the previous one stays.
 
 ```json
 {
@@ -382,6 +391,29 @@ The newer drivers retry an overload error by themselves when it has both labels,
 * The limits are per proxy process. With several proxies behind a load balancer, each applies its own limit, so give each its share (the limit divided by the number of proxies) or send an app always to the same proxy.
 * It limits requests, not the cost of one: a single slow query counts as one operation. `max_inflight` is what holds slow queries back.
 * The cost of a decision is about 0.1 µs of CPU and no allocation (measured on a laptop).
+
+## When the proxy itself fails
+
+A failure of the proxy (as opposed to an error that Atlas answered) is answered with an ordinary error reply, in the form of the request, and **the connection of the app stays open**. Before, the proxy closed the connection, which a driver sees as a network error: it clears its pool, marks the proxy unknown and fails everything that was on that connection. Only broken framing (a message that cannot be decoded, or a length outside the limits) and a request that has no reply form (an unacknowledged write, the legacy OP_INSERT and the like) still end the connection.
+
+The codes are those a MongoDB server or mongos sends in the same situation, because apps do not know codes of ours:
+
+| Failure | Code | Name | Labels | A driver |
+|---|---|---|---|---|
+| Writes are disabled for the address (`DisableWrites` in the dynamic file) | 13 | `Unauthorized` | none | raises it; reads still work |
+| No cluster is configured for the address (`RedirectTo` names an address that has none) | 1 | `InternalError` | none | raises it |
+| The proxy is shutting down | 91 | `ShutdownInProgress` | `RetryableWriteError` | retries once |
+| No server of the cluster can be selected (no primary during a failover, cluster unreachable) | 6 | `HostUnreachable` | `RetryableWriteError` | retries once |
+| No connection to the chosen server can be checked out (the connection could not be made) | 6 | `HostUnreachable` | `RetryableWriteError` | retries once |
+| The request waited for a pooled connection for the whole server selection timeout (the pool is full) | 50 | `MaxTimeMSExpired` | none | raises it; a retry would only queue again |
+| The connection to Atlas broke while the request was on it | 9001 | `SocketException` | `RetryableWriteError` | retries once (a retried write is safe with `retryWrites`) |
+| Anything else that is a fault of the proxy | 1 | `InternalError` | none | raises it |
+
+Inside a transaction a retryable failure carries `TransientTransactionError` instead (the app retries the transaction), and a `commitTransaction` that may have reached Atlas carries `UnknownTransactionCommitResult`. No failure carries `SystemOverloadedError`: that is the label of a throttling refusal ([Throttling](#throttling)), and it is kept for that. The messages are fixed and generic; the cause (host names, addresses) goes to the log and not to the app.
+
+**The timeout.** Choosing a server and then waiting for a pooled connection share one deadline, `serverSelectionTimeoutMS` of the Atlas URI, which is **30 seconds** when the URI does not set it (the default of every MongoDB driver; the proxy sets it explicitly). Before, only the choice of a server was bounded and a request could wait for a connection without limit. When the pool is saturated, set a shorter one in the URI (for example `serverSelectionTimeoutMS=5000`, the limit an app's own driver or HTTP layer usually has) so that requests that nobody waits for any more stop queueing. The pool size is `maxPoolSize` of the same URI (default 100).
+
+A read with a read preference that no server matches, and an invalid read preference, are answered the same way (`FailedToSatisfyReadPreference`, `BadValue`; see [Reading from secondaries](#reading-from-secondaries)). In the per-app telemetry these requests are counted as errors with their code, and the target `local` for the first two rows.
 
 ## Reading from secondaries
 
@@ -438,17 +470,19 @@ Latency starts when a request's first bytes arrive, so the time a client sits id
 
 Levels: `counts` (operation counts and bytes only), `latency` (adds the histograms), `requests` (adds one record per error, per request slower than `-telemetry-slow-ms`, and a `-telemetry-sample` share of the rest, with app, database, collection, command, timings and sizes; never filters or documents).
 
+**Counting: `operations` and `requests`.** `operations` is what the app sent: every request except the class `handshake`. `handshake` is the traffic a driver generates by itself, not on behalf of the app: the monitoring heartbeats (`isMaster`/`hello`, every 10 seconds and connection for most drivers, answered by the proxy itself), logins, `ping` and the clean-up of sessions (`endSessions`). `requests` in `/status` is both added. Compare **`operations`** (or the sum of the `read`, `write`, `txn` and `other` classes, or `atlasproxy_app_operations_total`) with the count of the app itself. Measured against the simulator, which counts one request per API call: the proxy's `requests` was 1.6% to 5% higher, and all of it was driver traffic (the more connections an app opens, and the longer they live, the more heartbeats); `operations` matches command by command (`find`, `insert`, `update`, `aggregate`, `delete`, `findAndModify` exact). What stays different is a matter of definition: an app request that takes several commands (a transaction is its statements plus `commitTransaction`, a `deleteMany` implemented as a find and a delete, a cursor that needs `getMore`) is one request to the app and several operations to the proxy, and anything the app does outside its own count (the simulator's one start-up check per app) is counted by the proxy.
+
 Example record (NDJSON, one line per app per window; the per-class latency section `classes` is left out here):
 
 ```json
-{"kind":"window","ts":"2026-12-09T10:00:10Z","window_s":10,"cluster":"atlas-1","app":"app-0007",
+{"kind":"window","ts":"2026-12-09T10:00:10Z","window_s":10,"cluster":"atlas-1","app":"app-0007","operations":146,
  "ops":{"find":120,"insert":14,"update":9,"getMore":3},"target":{"primary":146},
  "docs":{"insert":14,"update":9},"bytes_in":18234,"bytes_out":96320,"conns":4,"inflight_max":3}
 ```
 
 **Where it goes**
 - the log (one JSON line per record, message `telemetry`) unless `-telemetry-no-log`;
-- a file with `-telemetry-ndjson path` (created with mode 0600, rotated at 100 MB, one backup `path.1` kept; `-` is stdout);
+- a file with `-telemetry-ndjson path` (created with mode 0600; `-` is stdout). It is rotated when it reaches `-telemetry-ndjson-max-mb` (default 100; 0: never) and `-telemetry-ndjson-keep` (default 1) older files are kept as `path.1` (newest) to `path.N`; the disk used is at most (keep + 1) x max-mb, so a long test campaign needs a larger size or more files, or the oldest data is lost;
 - the admin listener (`-admin 127.0.0.1:9100`):
   - `/metrics` Prometheus text: `atlasproxy_app_ops_total{cluster,app,cmd,target,result}`, histograms `atlasproxy_app_request_seconds`, `atlasproxy_app_upstream_seconds` and `atlasproxy_app_wait_seconds` (`{cluster,app,class}`), `atlasproxy_app_docs_total{cmd}`, `atlasproxy_app_bytes_total`, `atlasproxy_app_connections`, `atlasproxy_app_inflight`, `atlasproxy_app_errors_total{code}`, `atlasproxy_telemetry_enabled`;
   - `/status` JSON with lifetime totals per app;
@@ -456,7 +490,7 @@ Example record (NDJSON, one line per app per window; the per-class latency secti
   - `/healthz` returns 503 when any cluster has no known primary;
 - `-statsd-app-tag` adds an `app:` tag to the StatsD metrics.
 
-**Switching it live.** The `-dynamic` file can carry a `Telemetry` section that is applied within one poll (10 s) without a restart:
+**Switching it live.** The `-dynamic` file can carry a `Telemetry` section that is applied within one poll (`-dynamic-poll-interval`, 10 s by default) without a restart:
 
 ```json
 {"Telemetry": {"Enabled": true, "Level": "requests"}}
@@ -489,7 +523,7 @@ Passing a file or URL as `-dynamic` allows some configuration to change while th
 
 This disables writes to the proxy served from address `:12345`, and redirects any traffic sent to `/var/tmp/cluster1.sock` to the proxy on `/var/tmp/cluster2.sock`, which is useful for minimal-downtime migrations between clusters. A cluster can also carry `"ReadPreference": "honor"` or `"primary"`, which overrides `-honor-read-preference` for it (see [Reading from secondaries](#reading-from-secondaries)).
 
-The source of `-dynamic` is a file (a path or `file://`) or an `http://` or `https://` URL, read at most 8 MiB, every 10 seconds. Other sources that earlier versions accepted through go-getter (S3, GCS, git, archives) are refused; copy the file to the host or serve it over HTTPS. A password in the URL is sent as basic authentication and is not logged.
+The source of `-dynamic` is a file (a path or `file://`) or an `http://` or `https://` URL, read at most 8 MiB, every `-dynamic-poll-interval` (default 10 seconds; 1 second to 24 hours). Other sources that earlier versions accepted through go-getter (S3, GCS, git, archives) are refused; copy the file to the host or serve it over HTTPS. A password in the URL is sent as basic authentication and is not logged.
 
 ## StatsD
 
@@ -512,6 +546,41 @@ The proxy reports health metrics to a local StatsD sidecar, using the [Datadog G
 
 In a profile at about 2,400 requests per second the StatsD sender took about 4% of the CPU.
 
+## Driver and server compatibility
+
+Measured on 2026-12-13 with [tools/driver-matrix](tools/driver-matrix/README.md) (the proxy build of commit `b446bc1`: Go 1.26, MongoDB Go driver 1.17.10, in Docker in front of a local three-node replica set). Every driver version ran the same battery of 39 checks (fewer for the shells): handshake, CRUD, bulk writes, cursors and `getMore`, aggregation, indexes, error codes, write concerns and unacknowledged writes, transactions, causal sessions, retryable writes (the server fails one insert, or closes the connection, and the driver must retry and store the document once), change streams with resume, GridFS, a 10 MB document and 60 MB batches, 32 concurrent workers, reads from secondaries, URI options, SCRAM-SHA-256 logins, TLS and client certificates. The battery ran through the proxy and, as a control, straight to the primary of the same replica set; **a failure counts against the proxy only when the control passes**. The full table, with every driver version, every check and the reason for every failure, is in [tools/driver-matrix/results/matrix.md](tools/driver-matrix/results/matrix.md).
+
+### Known compatible
+
+These versions passed every check that applies to them through the proxy, on MongoDB 8.0.40:
+
+| Driver | Versions tested | What the driver itself lacks (it lacks it without the proxy too) |
+|---|---|---|
+| Python, `pymongo` | 3.7.2, 3.9.0, 3.11.4, 3.12.3, 3.13.0, 4.0.2, 4.3.3, 4.6.3, 4.9.2, 4.11.3, 4.13.2, 4.16.0, 4.20.3 | 3.7.2: transactions with `with_transaction` and change stream `try_next`. Before 3.12: `serverApi`. |
+| Node.js, `mongodb` | 3.3.5, 3.4.1, 3.6.12, 3.7.4, 4.1.4, 4.17.2, 5.9.2, 6.8.0, 6.22.0, 7.0.0, 7.10.0 | 3.3.5 and 3.4.1 do not retry a write that failed with a retryable error. Before 3.7: `serverApi`. Versions 3.x and 4.x ran on Node 18, the others on Node 26. |
+| Java, `mongodb-driver-sync` | 4.1.2, 4.2.3, 4.4.2, 4.8.2, 4.11.5, 5.0.1, 5.2.1, 5.5.1, 5.17.0 | Before 4.4: `serverApi`. Java 3.11.3, 3.12.14 and 4.0.5 also work, except for the logins of a proxy started with `-auth-users` (below). |
+| Go, `go.mongodb.org/mongo-driver` | 1.7.5, 1.8.4, 1.11.9, 1.14.1, 1.17.10 and the v2 line 2.0.0, 2.11.0 | none found |
+| Ruby, `mongo` | 2.14.0, 2.18.2, 2.19.3 | 2.14.0: no `serverApi`; a `secondaryPreferred` read is sent without `$readPreference` and stays on the primary (`secondary` and `nearest` are routed). Use 2.18 or later. |
+| Shells | `mongo` 4.4 and 5.0, `mongosh` 2.8.3, 2.9.2, 2.14.3 | A `hello` typed by hand in the legacy `mongo` 4.4 shell goes to the server and returns the replica set reply; the shell's own handshake is answered by the proxy. |
+
+MongoDB servers: **4.4.30, 5.0.33, 6.0.28, 7.0.50 and 8.0.40** each ran a set of 11 drivers (pymongo 3.12.3 and 4.20.3, Node 3.6.12, 6.8.0 and 7.10.0, Java 3.12.14, 4.4.2 and 5.17.0, Go 1.17.10 and 2.11.0, Ruby 2.19.3) with the same result on every version. The one difference is the Stable API (`serverApi`), which needs MongoDB 5.0: that check fails on 4.4 with and without the proxy. (The Java 3.12.14 login problem below is the same on all five.) The [differential suite](#mongodb-api-compatibility-test) (157 cases) ran on 5.0, 8.0 and Atlas 8.0.40.
+
+### Known incompatible or limited
+
+| What | What happens | Why, and what to do |
+|---|---|---|
+| **Node.js driver 3.5.0 to 3.5.11** (tested 3.5.0, 3.5.5, 3.5.9, 3.5.11). Mongoose 5.9.x declares these as its dependency (npm metadata; Mongoose was not run). | The Node process throws an uncaught `TypeError` inside the driver on `bulkWrite` (`Cannot read properties of undefined (reading 'nInserted')`) and on the `getMore` of a batched `aggregate` (`reading 'clusterTime'`); the change stream check also failed in 3.5.0 and 3.5.9 (`error.hasErrorLabel is not a function`, not investigated). The same calls pass directly and, for `bulkWrite` and the cursor, against a real `mongos` (MongoDB 8.0, one shard). | The driver reads `$clusterTime` from the server's `hello` reply and does not expect it to be missing; the proxy answers `hello` itself and its reply has none. Patching that one line of the 3.5.9 driver makes the `bulkWrite` and the cursor calls pass. **Use driver 3.6 or later** (Mongoose 5.10 and later). Not fixable by an app setting. |
+| **Java driver 3.11 and 3.12** (tested 3.11.3, 3.12.14), **4.0** (4.0.5), on a proxy started with `-auth-users` | The login fails. 3.x: error 13 `command buildinfo requires authentication`, because the driver sends `buildInfo` before it logs in and the proxy lets only `hello`, `isMaster` and `ping` through before the login. 4.0.5: error 9 `Malformed authentication command` from the proxy's SCRAM exchange. | **Use Java 4.1 or later** on a listener with logins. These versions work on a listener without logins, with TLS, and with client certificates. |
+| `replicaSet=` in the URI | Server selection times out. Every driver version that got that far refused it. | By design; see [the connection string](#what-an-applications-connection-string-must-look-like). Remove it. |
+| `loadBalanced=true` | Drivers that know the option refuse it: pymongo 3.12 and later, Node 3.7 and later, Java 4.4 and later, all Go versions, Ruby 2.18 and later, `mongosh`. Older ones ignore it and work: pymongo up to 3.11, Node 3.x up to 3.6, Java up to 4.2, Ruby 2.14, the legacy `mongo` shells. | By design; do not set it. |
+| SCRAM-SHA-1, or a client certificate that is not sent on a listener that needs one | Refused by all drivers (`Unsupported authentication mechanism`; the TLS handshake fails). | By design. |
+| `compressors=` in the app's URI | Accepted by every driver and without effect: the proxy's `hello` offers no compression, so the app-to-proxy leg is not compressed. | To compress the proxy-to-Atlas leg, put `compressors` in the Atlas URI (not tested here). |
+| A driver too old for the server | pymongo 3.6.1: `Unsupported OP_QUERY command: ping`. MongoDB 5.1 and later reject the legacy opcodes, so this driver fails against the server itself as well. | Not a proxy limit. Use a driver that speaks OP_MSG (every version in the table above). |
+
+### Not tested
+
+C#/.NET, PHP, Rust, C++, Swift and Scala drivers; Kotlin (it uses the Java driver) and the ODMs and frameworks over the drivers (Mongoose, Spring Data, Motor, Beanie, Prisma and so on); Java before 3.11, Node before 3.3, Python before 3.6, Go before 1.7; Atlas itself (the matrix runs against local MongoDB servers: no `mongodb+srv`, no Atlas TLS, no Atlas-only commands; see [the Atlas run of the differential suite](#mongodb-api-compatibility-test)); and each driver version on more than one runtime. The result of a driver version applies to the calls the checks make; an app that uses other calls of the same driver is not covered. To test your own driver version: `tools/driver-matrix/install.py`, `run.py`, `report.py`.
+
 ## Status
 
 This is an early project. It is used in load tests against Atlas and has not been proven in production by this project. What works and what does not:
@@ -523,6 +592,7 @@ This is an early project. It is used in load tests against Atlas and has not bee
 | `isMaster` / `hello` with real wire versions | Done. The proxy answers them only when they are sent to the `admin` database, which is what drivers do. From another database (for example `db.hello()` in `mongosh`) they are forwarded and the real replica set reply is returned. |
 | Reading from secondaries | **Built, on by default** (`-honor-read-preference=false` turns it off): reads that ask for a secondary go to a matching server; see [Reading from secondaries](#reading-from-secondaries). Overriding the preference of an app that sends none is not built. |
 | Throttling of noisy apps | **Built**, in observe mode unless enforcement is switched on; see [Throttling](#throttling). One limiter per proxy process: with several proxies each has its own. |
+| Error replies for the proxy's own failures | **Built**: disabled writes, no cluster for an address, shutdown, no server, no connection and a broken upstream connection get an error reply and the connection stays open; see [When the proxy itself fails](#when-the-proxy-itself-fails). A request that waits for a pooled connection is bounded by `serverSelectionTimeoutMS` (30 s by default). It is not yet cancelled when the client disconnects. |
 | Sending each app's name to Atlas | **Not built.** Atlas sees the `appName` in the proxy's own connection string, not the apps' names. |
 | Routing several clusters through one port by app name | **Not built.** Use one port per cluster. |
 | Client authentication and TLS on the listener | **Built, off by default**: SCRAM-SHA-256 logins or client certificates, per-app database rules and listener limits; see [Securing the listener](#securing-the-listener). Without these flags the proxy accepts plain connections and holds the Atlas credentials itself, so run it only inside a trusted network. |
@@ -540,6 +610,8 @@ The code builds with Go 1.26 (`go.mod` names the toolchain, so `go` fetches it w
 
 The tests of secondary reads and failover need a real replica set. `tools/replicaset/up.sh` starts three MongoDB servers in Docker (one tagged `nodeType: ANALYTICS`, like an Atlas analytics node) and `tools/replicaset/test.sh` runs the tests in a container on their network; `tools/replicaset/down.sh` removes them. Without `MONGO_RS_URI` these tests are skipped, so `make test` is not affected.
 
+`tools/writeload` is a small open-loop write generator for load tests of the proxy and of a cluster, without the simulation engine (see [its README](tools/writeload/README.md)). On EC2, two instances (one per cluster) wrote 3,000 to 6,000 operations per second through the proxy with no error; the proxy process used 0.53 to 0.91 of one core on a t3.micro.
+
 Some tests need three MongoDB servers reachable as `mongo1`, `mongo2` and `mongo3` on port 27017 (set `CI=true` to use those names; without it the tests use `localhost:27017`). CI runs them as service containers (see `.github/workflows/workflow.yaml`); `docker-compose.yml` starts the same three servers for use inside a Docker network.
 
 A few of the upstream tests depend on timing between the test client and the proxy's own start-up. The ones that failed at random with the unmodified upstream code are fixed here (see `NOTICE`). `TestProxyWithDynamicConfig` still fails very rarely (about 1 run in 60, with upstream's code as well) with a 30 second server selection timeout; re-run it if CI reports it.
@@ -547,6 +619,10 @@ A few of the upstream tests depend on timing between the test client and the pro
 ### MongoDB API compatibility test
 
 [mongo-api-compatibility-test/](mongo-api-compatibility-test/) holds a suite of 157 cases that runs the same MongoDB driver calls directly against a server and through the proxy and compares answers, errors and database state, with its [report](mongo-api-compatibility-test/report/compatibility-report.md) ([HTML version](mongo-api-compatibility-test/report/compatibility-report.html)). It is a separate Go module and is not run by `make test` or CI. Result on Atlas 8.0.40: 156 cases identical, 1 documented difference (reads from secondaries were not routed; they are now). The runs were made before the rename; see its README.
+
+### Driver matrix
+
+[tools/driver-matrix/](tools/driver-matrix/README.md) runs one battery of 39 checks with 56 driver versions (Python, Node.js, Java, Go, Ruby and the MongoDB shells) through the proxy and, as a control, directly against the replica set, on MongoDB 4.4 to 8.0; its result is the table in [Driver and server compatibility](#driver-and-server-compatibility). It needs Docker and the language toolchains, so it is not part of `make test` or CI.
 
 ## Relationship to mongobetween
 

@@ -1,0 +1,4446 @@
+{
+ "server": "4.4.30",
+ "runs": [
+  {
+   "lang": "python",
+   "version": "3.12.3",
+   "mode": "proxy",
+   "app": "dm-python-3.12.3",
+   "meta": {
+    "driver": "pymongo 3.12.3",
+    "server": "4.4.30",
+    "app": "dm-python-3.12.3",
+    "python": "3.10.20"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 0,
+     "detail": "{'ok': 1.0, '$clusterTime': {'clusterTime': Timestamp(1797145575, 1), 'signature': {'hash': b'\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00', 'keyId': 0}}, 'operationTime': Timestamp(1797145575, 1)}"
+    },
+    {
+     "check": "connect.hello_is_mongos",
+     "status": "pass",
+     "ms": 0,
+     "detail": "maxWireVersion=9"
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 0,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 22,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 12,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 12,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 297,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 12,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 46,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 69,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 19,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "pass",
+     "ms": 35,
+     "detail": ""
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 18,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 12,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "pass",
+     "ms": 25,
+     "detail": ""
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 37,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 63,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 1454,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_threads",
+     "status": "pass",
+     "ms": 1203,
+     "detail": ""
+    },
+    {
+     "check": "secondary_reads.uri_collection_preferred",
+     "status": "pass",
+     "ms": 63,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 9,
+     "detail": ""
+    },
+    {
+     "check": "uri.two_hosts",
+     "status": "pass",
+     "ms": 5,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 4,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "fail",
+     "ms": 2,
+     "detail": "OperationFailure: BSON field 'insert.apiVersion' is an unknown field., full error: {'operationTime': Timestamp(1797145584, 1612), 'ok': 0.0, 'errmsg': \"BSON field 'insert.apiVersion' is an unknown field.\", 'code': 40415, 'codeName': 'Location40415', '$clusterTime': {'clusterTime': Timestamp(17971455"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 6,
+     "detail": ""
+    },
+    {
+     "check": "refused.replicaSet_in_uri",
+     "status": "refused",
+     "ms": 4065,
+     "detail": "ServerSelectionTimeoutError: No replica set members available for replica set name \"rs0\", Timeout: 4.0s, Topology Description: <TopologyDescription id: 6b1e43f070b251a83736c119, topology_type: ReplicaSetNoPrimary, servers: []>"
+    },
+    {
+     "check": "refused.loadBalanced_true",
+     "status": "refused",
+     "ms": 3,
+     "detail": "ConfigurationError: Driver attempted to initialize in load balancing mode, but the server does not support this mode"
+    },
+    {
+     "check": "auth.scram_sha256_explicit",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "auth.default_mechanism_negotiated",
+     "status": "pass",
+     "ms": 10,
+     "detail": ""
+    },
+    {
+     "check": "auth.wrong_password_rejected",
+     "status": "pass",
+     "ms": 258,
+     "detail": ""
+    },
+    {
+     "check": "auth.no_login_is_unauthorized",
+     "status": "pass",
+     "ms": 4,
+     "detail": ""
+    },
+    {
+     "check": "auth.scram_sha1_refused",
+     "status": "refused",
+     "ms": 3,
+     "detail": "OperationFailure: Unsupported authentication mechanism, full error: {'ok': 0.0, 'errmsg': 'Unsupported authentication mechanism', 'code': 334, 'codeName': 'MechanismUnavailable'}"
+    },
+    {
+     "check": "tls.server_tls",
+     "status": "pass",
+     "ms": 24,
+     "detail": ""
+    },
+    {
+     "check": "tls.client_certificate",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "refused.mtls_without_client_certificate",
+     "status": "refused",
+     "ms": 4111,
+     "detail": "ServerSelectionTimeoutError: 127.0.0.1:27019: [SSL: TLSV13_ALERT_CERTIFICATE_REQUIRED] tlsv13 alert certificate required (_ssl.c:2588), Timeout: 4.0s, Topology Description: <TopologyDescription id: 6b1e43f570b251a83736c127, topology_type: Single, servers: [<ServerDescription ('127.0.0.1', 27019) ser"
+    },
+    {
+     "check": "proxy.appname_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "operations=7118"
+    },
+    {
+     "check": "proxy.secondary_reads_routed",
+     "status": "pass",
+     "ms": 0,
+     "detail": "reads sent to a secondary: 61 (expected at least 60 of 80)"
+    },
+    {
+     "check": "proxy.injected_failures_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "errors counted for the app: 23 (the two failpoints must each have failed one insert)"
+    }
+   ],
+   "seconds": 12.6,
+   "exit": 0
+  },
+  {
+   "lang": "python",
+   "version": "3.12.3",
+   "mode": "control",
+   "app": "dm-python-3.12.3-ctl",
+   "meta": {
+    "driver": "pymongo 3.12.3",
+    "server": "4.4.30",
+    "app": "dm-python-3.12.3-ctl",
+    "python": "3.10.20"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 0,
+     "detail": "{'ok': 1.0, '$clusterTime': {'clusterTime': Timestamp(1797145594, 17), 'signature': {'hash': b'\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00', 'keyId': 0}}, 'operationTime': Timestamp(1797145594, 17)}"
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 0,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 24,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 11,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 10,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 238,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 14,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 40,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 65,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 22,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "pass",
+     "ms": 36,
+     "detail": ""
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "pass",
+     "ms": 507,
+     "detail": ""
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 28,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 67,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 1059,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_threads",
+     "status": "pass",
+     "ms": 1234,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 12,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 5,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "fail",
+     "ms": 3,
+     "detail": "OperationFailure: BSON field 'insert.apiVersion' is an unknown field., full error: {'operationTime': Timestamp(1797145598, 1456), 'ok': 0.0, 'errmsg': \"BSON field 'insert.apiVersion' is an unknown field.\", 'code': 40415, 'codeName': 'Location40415', '$clusterTime': {'clusterTime': Timestamp(17971455"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 10,
+     "detail": ""
+    }
+   ],
+   "seconds": 4.1,
+   "exit": 0
+  },
+  {
+   "lang": "python",
+   "version": "4.20.3",
+   "mode": "proxy",
+   "app": "dm-python-4.20.3",
+   "meta": {
+    "driver": "pymongo 4.20.3",
+    "server": "4.4.30",
+    "app": "dm-python-4.20.3",
+    "python": "3.13.9"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 0,
+     "detail": "{'ok': 1.0, '$clusterTime': {'clusterTime': Timestamp(1797145599, 16), 'signature': {'hash': b'\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00', 'keyId': 0}}, 'operationTime': Timestamp(1797145599, 16)}"
+    },
+    {
+     "check": "connect.hello_is_mongos",
+     "status": "pass",
+     "ms": 0,
+     "detail": "maxWireVersion=9"
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 0,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 19,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 9,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 14,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 287,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 14,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 62,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 68,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 20,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "pass",
+     "ms": 33,
+     "detail": ""
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "pass",
+     "ms": 15,
+     "detail": ""
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 23,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 69,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 1176,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_threads",
+     "status": "pass",
+     "ms": 1246,
+     "detail": ""
+    },
+    {
+     "check": "secondary_reads.uri_collection_preferred",
+     "status": "pass",
+     "ms": 62,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 15,
+     "detail": ""
+    },
+    {
+     "check": "uri.two_hosts",
+     "status": "pass",
+     "ms": 5,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 4,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "fail",
+     "ms": 3,
+     "detail": "OperationFailure: BSON field 'insert.apiVersion' is an unknown field., full error: {'operationTime': Timestamp(1797145603, 149), 'ok': 0.0, 'errmsg': \"BSON field 'insert.apiVersion' is an unknown field.\", 'code': 40415, 'codeName': 'Location40415', '$clusterTime': {'clusterTime': Timestamp(179714560"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 7,
+     "detail": ""
+    },
+    {
+     "check": "refused.replicaSet_in_uri",
+     "status": "refused",
+     "ms": 4057,
+     "detail": "ServerSelectionTimeoutError: No replica set members available for replica set name \"rs0\", Timeout: 4.0s, Topology Description: <TopologyDescription id: 6b1e4403f5b58338682e464d, topology_type: ReplicaSetNoPrimary, servers: []>"
+    },
+    {
+     "check": "refused.loadBalanced_true",
+     "status": "refused",
+     "ms": 6,
+     "detail": "ConfigurationError: Driver attempted to initialize in load balancing mode, but the server does not support this mode"
+    },
+    {
+     "check": "auth.scram_sha256_explicit",
+     "status": "pass",
+     "ms": 24,
+     "detail": ""
+    },
+    {
+     "check": "auth.default_mechanism_negotiated",
+     "status": "pass",
+     "ms": 12,
+     "detail": ""
+    },
+    {
+     "check": "auth.wrong_password_rejected",
+     "status": "pass",
+     "ms": 260,
+     "detail": ""
+    },
+    {
+     "check": "auth.no_login_is_unauthorized",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    },
+    {
+     "check": "auth.scram_sha1_refused",
+     "status": "refused",
+     "ms": 5,
+     "detail": "OperationFailure: Unsupported authentication mechanism, full error: {'ok': 0.0, 'errmsg': 'Unsupported authentication mechanism', 'code': 334, 'codeName': 'MechanismUnavailable'}"
+    },
+    {
+     "check": "tls.server_tls",
+     "status": "pass",
+     "ms": 27,
+     "detail": ""
+    },
+    {
+     "check": "tls.client_certificate",
+     "status": "pass",
+     "ms": 24,
+     "detail": ""
+    },
+    {
+     "check": "refused.mtls_without_client_certificate",
+     "status": "refused",
+     "ms": 4102,
+     "detail": "ServerSelectionTimeoutError: 127.0.0.1:27019: [SSL: TLSV13_ALERT_CERTIFICATE_REQUIRED] tlsv13 alert certificate required (_ssl.c:2657) (configured timeouts: socketTimeoutMS: 4000.0ms, connectTimeoutMS: 4000.0ms), Timeout: 4.0s, Topology Description: <TopologyDescription id: 6b1e4407f5b58338682e465b,"
+    },
+    {
+     "check": "proxy.appname_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "operations=7114"
+    },
+    {
+     "check": "proxy.secondary_reads_routed",
+     "status": "pass",
+     "ms": 0,
+     "detail": "reads sent to a secondary: 61 (expected at least 60 of 80)"
+    },
+    {
+     "check": "proxy.injected_failures_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "errors counted for the app: 23 (the two failpoints must each have failed one insert)"
+    }
+   ],
+   "seconds": 12.5,
+   "exit": 0
+  },
+  {
+   "lang": "python",
+   "version": "4.20.3",
+   "mode": "control",
+   "app": "dm-python-4.20.3-ctl",
+   "meta": {
+    "driver": "pymongo 4.20.3",
+    "server": "4.4.30",
+    "app": "dm-python-4.20.3-ctl",
+    "python": "3.13.9"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 0,
+     "detail": "{'ok': 1.0, '$clusterTime': {'clusterTime': Timestamp(1797145613, 17), 'signature': {'hash': b'\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00', 'keyId': 0}}, 'operationTime': Timestamp(1797145613, 17)}"
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 0,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 21,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 11,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 11,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 227,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 9,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 40,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 63,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 23,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "pass",
+     "ms": 37,
+     "detail": ""
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 14,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 9,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "pass",
+     "ms": 19,
+     "detail": ""
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 34,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 56,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 1078,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_threads",
+     "status": "pass",
+     "ms": 1182,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 10,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 4,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "fail",
+     "ms": 3,
+     "detail": "OperationFailure: BSON field 'insert.apiVersion' is an unknown field., full error: {'operationTime': Timestamp(1797145616, 1786), 'ok': 0.0, 'errmsg': \"BSON field 'insert.apiVersion' is an unknown field.\", 'code': 40415, 'codeName': 'Location40415', '$clusterTime': {'clusterTime': Timestamp(17971456"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 5,
+     "detail": ""
+    }
+   ],
+   "seconds": 3.6,
+   "exit": 0
+  },
+  {
+   "lang": "node",
+   "version": "3.6.12",
+   "mode": "proxy",
+   "app": "dm-node-3.6.12",
+   "meta": {
+    "driver": "node mongodb 3.6.12",
+    "server": "4.4.30",
+    "app": "dm-node-3.6.12",
+    "node": "v18.20.8"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 2,
+     "detail": ""
+    },
+    {
+     "check": "connect.hello_is_mongos",
+     "status": "pass",
+     "ms": 1,
+     "detail": "maxWireVersion=9"
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 1,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 30,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 11,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 300,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 12,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 47,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 67,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 29,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "pass",
+     "ms": 57,
+     "detail": ""
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 15,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 12,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 2227,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 77,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 1171,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_workers",
+     "status": "pass",
+     "ms": 849,
+     "detail": ""
+    },
+    {
+     "check": "secondary_reads.uri_collection_preferred",
+     "status": "pass",
+     "ms": 68,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "uri.two_hosts",
+     "status": "pass",
+     "ms": 6,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 6,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "skip",
+     "ms": 0,
+     "detail": "driver has no serverApi option"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 6,
+     "detail": ""
+    },
+    {
+     "check": "refused.replicaSet_in_uri",
+     "status": "refused",
+     "ms": 4002,
+     "detail": "MongoServerSelectionError: Server selection timed out after 4000 ms"
+    },
+    {
+     "check": "refused.loadBalanced_true",
+     "status": "worked",
+     "ms": 9,
+     "detail": "was expected to be refused, but worked"
+    },
+    {
+     "check": "auth.scram_sha256_explicit",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "auth.default_mechanism_negotiated",
+     "status": "pass",
+     "ms": 9,
+     "detail": ""
+    },
+    {
+     "check": "auth.wrong_password_rejected",
+     "status": "pass",
+     "ms": 264,
+     "detail": ""
+    },
+    {
+     "check": "auth.no_login_is_unauthorized",
+     "status": "pass",
+     "ms": 10,
+     "detail": ""
+    },
+    {
+     "check": "auth.scram_sha1_refused",
+     "status": "refused",
+     "ms": 6,
+     "detail": "MongoError: Unsupported authentication mechanism"
+    },
+    {
+     "check": "tls.server_tls",
+     "status": "pass",
+     "ms": 69,
+     "detail": ""
+    },
+    {
+     "check": "tls.client_certificate",
+     "status": "pass",
+     "ms": 21,
+     "detail": ""
+    },
+    {
+     "check": "refused.mtls_without_client_certificate",
+     "status": "refused",
+     "ms": 4003,
+     "detail": "MongoServerSelectionError: connection <monitor> to 127.0.0.1:27019 closed"
+    },
+    {
+     "check": "proxy.appname_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "operations=7120"
+    },
+    {
+     "check": "proxy.secondary_reads_routed",
+     "status": "pass",
+     "ms": 0,
+     "detail": "reads sent to a secondary: 61 (expected at least 60 of 80)"
+    },
+    {
+     "check": "proxy.injected_failures_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "errors counted for the app: 24 (the two failpoints must each have failed one insert)"
+    }
+   ],
+   "seconds": 13.8,
+   "exit": 0
+  },
+  {
+   "lang": "node",
+   "version": "3.6.12",
+   "mode": "control",
+   "app": "dm-node-3.6.12-ctl",
+   "meta": {
+    "driver": "node mongodb 3.6.12",
+    "server": "4.4.30",
+    "app": "dm-node-3.6.12-ctl",
+    "node": "v18.20.8"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 0,
+     "detail": ""
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 1,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 26,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 10,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 17,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 244,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 11,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 42,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 77,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 19,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "pass",
+     "ms": 34,
+     "detail": ""
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 9,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "pass",
+     "ms": 522,
+     "detail": ""
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 2232,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 61,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 1106,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_workers",
+     "status": "pass",
+     "ms": 859,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 10,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 7,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "skip",
+     "ms": 0,
+     "detail": "driver has no serverApi option"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 6,
+     "detail": ""
+    }
+   ],
+   "seconds": 5.5,
+   "exit": 0
+  },
+  {
+   "lang": "node",
+   "version": "6.8.0",
+   "mode": "proxy",
+   "app": "dm-node-6.8.0",
+   "meta": {
+    "driver": "node mongodb 6.8.0",
+    "server": "4.4.30",
+    "app": "dm-node-6.8.0",
+    "node": "v26.7.0"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 2,
+     "detail": ""
+    },
+    {
+     "check": "connect.hello_is_mongos",
+     "status": "pass",
+     "ms": 1,
+     "detail": "maxWireVersion=9"
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 1,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 38,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 9,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 21,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 320,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 14,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 56,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 74,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 24,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "pass",
+     "ms": 34,
+     "detail": ""
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "pass",
+     "ms": 15,
+     "detail": ""
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 2247,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 75,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 1488,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_workers",
+     "status": "pass",
+     "ms": 1042,
+     "detail": ""
+    },
+    {
+     "check": "secondary_reads.uri_collection_preferred",
+     "status": "pass",
+     "ms": 84,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "uri.two_hosts",
+     "status": "pass",
+     "ms": 11,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 7,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "fail",
+     "ms": 6,
+     "detail": "MongoServerError: BSON field 'insert.apiVersion' is an unknown field."
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    },
+    {
+     "check": "refused.replicaSet_in_uri",
+     "status": "refused",
+     "ms": 4005,
+     "detail": "MongoServerSelectionError: Server selection timed out after 4000 ms"
+    },
+    {
+     "check": "refused.loadBalanced_true",
+     "status": "refused",
+     "ms": 6,
+     "detail": "MongoCompatibilityError: Driver attempted to initialize in load balancing mode, but the server does not support this mode."
+    },
+    {
+     "check": "auth.scram_sha256_explicit",
+     "status": "pass",
+     "ms": 21,
+     "detail": ""
+    },
+    {
+     "check": "auth.default_mechanism_negotiated",
+     "status": "pass",
+     "ms": 10,
+     "detail": ""
+    },
+    {
+     "check": "auth.wrong_password_rejected",
+     "status": "pass",
+     "ms": 261,
+     "detail": ""
+    },
+    {
+     "check": "auth.no_login_is_unauthorized",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    },
+    {
+     "check": "auth.scram_sha1_refused",
+     "status": "refused",
+     "ms": 6,
+     "detail": "MongoServerError: Unsupported authentication mechanism"
+    },
+    {
+     "check": "tls.server_tls",
+     "status": "pass",
+     "ms": 39,
+     "detail": ""
+    },
+    {
+     "check": "tls.client_certificate",
+     "status": "pass",
+     "ms": 25,
+     "detail": ""
+    },
+    {
+     "check": "refused.mtls_without_client_certificate",
+     "status": "refused",
+     "ms": 4002,
+     "detail": "MongoServerSelectionError: 00D3EBFA01000000:error:0A00045C:SSL routines:ssl3_read_bytes:tlsv13 alert certificate required:ssl/record/rec_layer_s3.c:918:SSL alert number 116\n"
+    },
+    {
+     "check": "proxy.appname_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "operations=7123"
+    },
+    {
+     "check": "proxy.secondary_reads_routed",
+     "status": "pass",
+     "ms": 0,
+     "detail": "reads sent to a secondary: 61 (expected at least 60 of 80)"
+    },
+    {
+     "check": "proxy.injected_failures_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "errors counted for the app: 25 (the two failpoints must each have failed one insert)"
+    }
+   ],
+   "seconds": 14.2,
+   "exit": 0
+  },
+  {
+   "lang": "node",
+   "version": "6.8.0",
+   "mode": "control",
+   "app": "dm-node-6.8.0-ctl",
+   "meta": {
+    "driver": "node mongodb 6.8.0",
+    "server": "4.4.30",
+    "app": "dm-node-6.8.0-ctl",
+    "node": "v26.7.0"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 0,
+     "detail": ""
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 1,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 29,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 15,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 256,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 42,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 75,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 19,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "pass",
+     "ms": 33,
+     "detail": ""
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 11,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "pass",
+     "ms": 18,
+     "detail": ""
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 2236,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 67,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 1317,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_workers",
+     "status": "pass",
+     "ms": 921,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 11,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "fail",
+     "ms": 8,
+     "detail": "MongoServerError: BSON field 'insert.apiVersion' is an unknown field."
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 9,
+     "detail": ""
+    }
+   ],
+   "seconds": 5.3,
+   "exit": 0
+  },
+  {
+   "lang": "node",
+   "version": "7.10.0",
+   "mode": "proxy",
+   "app": "dm-node-7.10.0",
+   "meta": {
+    "driver": "node mongodb 7.10.0",
+    "server": "4.4.30",
+    "app": "dm-node-7.10.0",
+    "node": "v26.7.0"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 2,
+     "detail": ""
+    },
+    {
+     "check": "connect.hello_is_mongos",
+     "status": "pass",
+     "ms": 1,
+     "detail": "maxWireVersion=9"
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 2,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 35,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 18,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 310,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 14,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 47,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 77,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 21,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "pass",
+     "ms": 33,
+     "detail": ""
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 12,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "pass",
+     "ms": 15,
+     "detail": ""
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 2245,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 67,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 1351,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_workers",
+     "status": "pass",
+     "ms": 1005,
+     "detail": ""
+    },
+    {
+     "check": "secondary_reads.uri_collection_preferred",
+     "status": "pass",
+     "ms": 67,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 18,
+     "detail": ""
+    },
+    {
+     "check": "uri.two_hosts",
+     "status": "pass",
+     "ms": 10,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 5,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "fail",
+     "ms": 5,
+     "detail": "MongoServerError: BSON field 'insert.apiVersion' is an unknown field."
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    },
+    {
+     "check": "refused.replicaSet_in_uri",
+     "status": "refused",
+     "ms": 4003,
+     "detail": "MongoServerSelectionError: Server selection timed out after 4000 ms"
+    },
+    {
+     "check": "refused.loadBalanced_true",
+     "status": "refused",
+     "ms": 6,
+     "detail": "MongoCompatibilityError: Driver attempted to initialize in load balancing mode, but the server does not support this mode."
+    },
+    {
+     "check": "auth.scram_sha256_explicit",
+     "status": "pass",
+     "ms": 25,
+     "detail": ""
+    },
+    {
+     "check": "auth.default_mechanism_negotiated",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    },
+    {
+     "check": "auth.wrong_password_rejected",
+     "status": "pass",
+     "ms": 262,
+     "detail": ""
+    },
+    {
+     "check": "auth.no_login_is_unauthorized",
+     "status": "pass",
+     "ms": 6,
+     "detail": ""
+    },
+    {
+     "check": "auth.scram_sha1_refused",
+     "status": "refused",
+     "ms": 5,
+     "detail": "MongoServerError: Unsupported authentication mechanism"
+    },
+    {
+     "check": "tls.server_tls",
+     "status": "pass",
+     "ms": 37,
+     "detail": ""
+    },
+    {
+     "check": "tls.client_certificate",
+     "status": "pass",
+     "ms": 20,
+     "detail": ""
+    },
+    {
+     "check": "refused.mtls_without_client_certificate",
+     "status": "refused",
+     "ms": 4004,
+     "detail": "MongoServerSelectionError: 00D3EBFA01000000:error:0A00045C:SSL routines:ssl3_read_bytes:tlsv13 alert certificate required:ssl/record/rec_layer_s3.c:918:SSL alert number 116\n"
+    },
+    {
+     "check": "proxy.appname_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "operations=7121"
+    },
+    {
+     "check": "proxy.secondary_reads_routed",
+     "status": "pass",
+     "ms": 0,
+     "detail": "reads sent to a secondary: 61 (expected at least 60 of 80)"
+    },
+    {
+     "check": "proxy.injected_failures_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "errors counted for the app: 25 (the two failpoints must each have failed one insert)"
+    }
+   ],
+   "seconds": 14.0,
+   "exit": 0
+  },
+  {
+   "lang": "node",
+   "version": "7.10.0",
+   "mode": "control",
+   "app": "dm-node-7.10.0-ctl",
+   "meta": {
+    "driver": "node mongodb 7.10.0",
+    "server": "4.4.30",
+    "app": "dm-node-7.10.0-ctl",
+    "node": "v26.7.0"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 2,
+     "detail": ""
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 2,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 25,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 9,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 15,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 15,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 244,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 12,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 47,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 71,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 20,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "pass",
+     "ms": 35,
+     "detail": ""
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 21,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 11,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "pass",
+     "ms": 23,
+     "detail": ""
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 2220,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 58,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 1264,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_workers",
+     "status": "pass",
+     "ms": 1061,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "fail",
+     "ms": 4,
+     "detail": "MongoServerError: BSON field 'insert.apiVersion' is an unknown field."
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 7,
+     "detail": ""
+    }
+   ],
+   "seconds": 5.4,
+   "exit": 0
+  },
+  {
+   "lang": "java",
+   "version": "3.12.14",
+   "mode": "proxy",
+   "app": "dm-java-3.12.14",
+   "meta": {
+    "driver": "java 3.12.14",
+    "server": "4.4.30",
+    "app": "dm-java-3.12.14",
+    "java": "21.0.8"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 2,
+     "detail": ""
+    },
+    {
+     "check": "connect.hello_is_mongos",
+     "status": "pass",
+     "ms": 1,
+     "detail": "maxWireVersion=9"
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 1,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 35,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 17,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 21,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 19,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 318,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 14,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 61,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 86,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 21,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "pass",
+     "ms": 36,
+     "detail": ""
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 17,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "pass",
+     "ms": 18,
+     "detail": ""
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 48,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 77,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 1540,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_threads",
+     "status": "pass",
+     "ms": 1207,
+     "detail": ""
+    },
+    {
+     "check": "secondary_reads.uri_collection_preferred",
+     "status": "pass",
+     "ms": 67,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 15,
+     "detail": ""
+    },
+    {
+     "check": "uri.two_hosts",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "skip",
+     "ms": 0,
+     "detail": "driver has no serverApi option"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    },
+    {
+     "check": "refused.replicaSet_in_uri",
+     "status": "refused",
+     "ms": 4009,
+     "detail": "MongoTimeoutException: Timed out after 4000 ms while waiting for a server that matches com.mongodb.client.internal.MongoClientDelegate$1@1e6454ec. Client view of cluster state is {type=REPLICA_SET, servers=[]"
+    },
+    {
+     "check": "refused.loadBalanced_true",
+     "status": "worked",
+     "ms": 14,
+     "detail": "was expected to be refused, but worked"
+    },
+    {
+     "check": "auth.scram_sha256_explicit",
+     "status": "fail",
+     "ms": 4012,
+     "detail": "MongoTimeoutException: Timed out after 4000 ms while waiting to connect. Client view of cluster state is {type=UNKNOWN, servers=[{address=127.0.0.1:27017, type=UNKNOWN, state=CONNECTING, exception={com.mongodb.MongoCommandException: Command failed with error 13 (Unauthorized): 'command buildinfo req"
+    },
+    {
+     "check": "auth.default_mechanism_negotiated",
+     "status": "fail",
+     "ms": 4004,
+     "detail": "MongoTimeoutException: Timed out after 4000 ms while waiting to connect. Client view of cluster state is {type=UNKNOWN, servers=[{address=127.0.0.1:27017, type=UNKNOWN, state=CONNECTING, exception={com.mongodb.MongoCommandException: Command failed with error 13 (Unauthorized): 'command buildinfo req"
+    },
+    {
+     "check": "auth.wrong_password_rejected",
+     "status": "pass",
+     "ms": 4006,
+     "detail": ""
+    },
+    {
+     "check": "auth.no_login_is_unauthorized",
+     "status": "fail",
+     "ms": 4011,
+     "detail": "AssertionError: assertion: unauthorized com.mongodb.MongoTimeoutException: Timed out after 4000 ms while waiting to connect. Client view of cluster state is {type=UNKNOWN, servers=[{address=127.0.0.1:27017, type=UNKNOWN, state=CONNECTING, exception={com.mongodb.MongoCommandException: Command failed "
+    },
+    {
+     "check": "auth.scram_sha1_refused",
+     "status": "refused",
+     "ms": 4010,
+     "detail": "MongoTimeoutException: Timed out after 4000 ms while waiting to connect. Client view of cluster state is {type=UNKNOWN, servers=[{address=127.0.0.1:27017, type=UNKNOWN, state=CONNECTING, exception={com.mongodb.MongoCommandException: Command failed with error 13 (Unauthorized): 'command buildinfo req"
+    },
+    {
+     "check": "tls.server_tls",
+     "status": "pass",
+     "ms": 185,
+     "detail": ""
+    },
+    {
+     "check": "tls.client_certificate",
+     "status": "pass",
+     "ms": 64,
+     "detail": ""
+    },
+    {
+     "check": "refused.mtls_without_client_certificate",
+     "status": "refused",
+     "ms": 4009,
+     "detail": "MongoTimeoutException: Timed out after 4000 ms while waiting to connect. Client view of cluster state is {type=UNKNOWN, servers=[{address=127.0.0.1:27019, type=UNKNOWN, state=CONNECTING, exception={com.mongodb.MongoSocketReadException: Exception receiving message}, caused by {javax.net.ssl.SSLHandsh"
+    },
+    {
+     "check": "proxy.appname_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "operations=7168"
+    },
+    {
+     "check": "proxy.secondary_reads_routed",
+     "status": "pass",
+     "ms": 0,
+     "detail": "reads sent to a secondary: 61 (expected at least 60 of 80)"
+    },
+    {
+     "check": "proxy.injected_failures_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "errors counted for the app: 22 (the two failpoints must each have failed one insert)"
+    }
+   ],
+   "seconds": 32.3,
+   "exit": 0
+  },
+  {
+   "lang": "java",
+   "version": "3.12.14",
+   "mode": "control",
+   "app": "dm-java-3.12.14-ctl",
+   "meta": {
+    "driver": "java 3.12.14",
+    "server": "4.4.30",
+    "app": "dm-java-3.12.14-ctl",
+    "java": "21.0.8"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 1,
+     "detail": ""
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 1,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 42,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 21,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 18,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 274,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 14,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 44,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 77,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 18,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "pass",
+     "ms": 32,
+     "detail": ""
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 15,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 10,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "pass",
+     "ms": 15,
+     "detail": ""
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 44,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 68,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 1540,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_threads",
+     "status": "pass",
+     "ms": 1022,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 17,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "skip",
+     "ms": 0,
+     "detail": "driver has no serverApi option"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    }
+   ],
+   "seconds": 3.6,
+   "exit": 0
+  },
+  {
+   "lang": "java",
+   "version": "4.4.2",
+   "mode": "proxy",
+   "app": "dm-java-4.4.2",
+   "meta": {
+    "driver": "java 4.4.2",
+    "server": "4.4.30",
+    "app": "dm-java-4.4.2",
+    "java": "21.0.8"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 1,
+     "detail": ""
+    },
+    {
+     "check": "connect.hello_is_mongos",
+     "status": "pass",
+     "ms": 1,
+     "detail": "maxWireVersion=9"
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 1,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 59,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 18,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 26,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 22,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 339,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 14,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 46,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 78,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 19,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "pass",
+     "ms": 33,
+     "detail": ""
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 14,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "pass",
+     "ms": 17,
+     "detail": ""
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 48,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 74,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 1592,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_threads",
+     "status": "pass",
+     "ms": 897,
+     "detail": ""
+    },
+    {
+     "check": "secondary_reads.uri_collection_preferred",
+     "status": "pass",
+     "ms": 69,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "uri.two_hosts",
+     "status": "pass",
+     "ms": 12,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "fail",
+     "ms": 7,
+     "detail": "MongoCommandException: Command failed with error 40415 (Location40415): 'BSON field 'insert.apiVersion' is an unknown field.' on server 127.0.0.1:27016. The full response is {\"operationTime\": {\"$timestamp\": {\"t\": 1797145723, \"i\": 606}}, \"ok\": 0.0, \"errmsg\": \"BSON field 'insert.apiVersion' is an unkn"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 7,
+     "detail": ""
+    },
+    {
+     "check": "refused.replicaSet_in_uri",
+     "status": "refused",
+     "ms": 4008,
+     "detail": "MongoTimeoutException: Timed out after 4000 ms while waiting for a server that matches com.mongodb.client.internal.MongoClientDelegate$1@59505b48. Client view of cluster state is {type=REPLICA_SET, servers=[]"
+    },
+    {
+     "check": "refused.loadBalanced_true",
+     "status": "refused",
+     "ms": 10,
+     "detail": "MongoClientException: Driver attempted to initialize in load balancing mode, but the server does not support this mode"
+    },
+    {
+     "check": "auth.scram_sha256_explicit",
+     "status": "pass",
+     "ms": 81,
+     "detail": ""
+    },
+    {
+     "check": "auth.default_mechanism_negotiated",
+     "status": "pass",
+     "ms": 23,
+     "detail": ""
+    },
+    {
+     "check": "auth.wrong_password_rejected",
+     "status": "pass",
+     "ms": 262,
+     "detail": ""
+    },
+    {
+     "check": "auth.no_login_is_unauthorized",
+     "status": "pass",
+     "ms": 10,
+     "detail": ""
+    },
+    {
+     "check": "auth.scram_sha1_refused",
+     "status": "refused",
+     "ms": 4,
+     "detail": "MongoSecurityException: Exception authenticating MongoCredential{mechanism=SCRAM-SHA-1, userName='app-0007', source='admin', password=<hidden>, mechanismProperties=<hidden>} | cause MongoCommandException: Command failed with error 334 (MechanismUnavailable): 'Unsupported authentication mechanism' on"
+    },
+    {
+     "check": "tls.server_tls",
+     "status": "pass",
+     "ms": 157,
+     "detail": ""
+    },
+    {
+     "check": "tls.client_certificate",
+     "status": "pass",
+     "ms": 72,
+     "detail": ""
+    },
+    {
+     "check": "refused.mtls_without_client_certificate",
+     "status": "refused",
+     "ms": 4007,
+     "detail": "MongoTimeoutException: Timed out after 4000 ms while waiting to connect. Client view of cluster state is {type=UNKNOWN, servers=[{address=127.0.0.1:27019, type=UNKNOWN, state=CONNECTING, exception={com.mongodb.MongoSocketReadException: Exception receiving message}, caused by {java.net.SocketExceptio"
+    },
+    {
+     "check": "proxy.appname_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "operations=7176"
+    },
+    {
+     "check": "proxy.secondary_reads_routed",
+     "status": "pass",
+     "ms": 0,
+     "detail": "reads sent to a secondary: 61 (expected at least 60 of 80)"
+    },
+    {
+     "check": "proxy.injected_failures_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "errors counted for the app: 26 (the two failpoints must each have failed one insert)"
+    }
+   ],
+   "seconds": 12.4,
+   "exit": 0
+  },
+  {
+   "lang": "java",
+   "version": "4.4.2",
+   "mode": "control",
+   "app": "dm-java-4.4.2-ctl",
+   "meta": {
+    "driver": "java 4.4.2",
+    "server": "4.4.30",
+    "app": "dm-java-4.4.2-ctl",
+    "java": "21.0.8"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 5,
+     "detail": ""
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 1,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 59,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 24,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 19,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 285,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 17,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 50,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 84,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 19,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "pass",
+     "ms": 33,
+     "detail": ""
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 18,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 14,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "pass",
+     "ms": 538,
+     "detail": ""
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 47,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 60,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 1646,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_threads",
+     "status": "pass",
+     "ms": 925,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 17,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 11,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "fail",
+     "ms": 6,
+     "detail": "MongoCommandException: Command failed with error 40415 (Location40415): 'BSON field 'insert.apiVersion' is an unknown field.' on server 127.0.0.1:27020. The full response is {\"operationTime\": {\"$timestamp\": {\"t\": 1797145737, \"i\": 1610}}, \"ok\": 0.0, \"errmsg\": \"BSON field 'insert.apiVersion' is an unk"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 6,
+     "detail": ""
+    }
+   ],
+   "seconds": 4.2,
+   "exit": 0
+  },
+  {
+   "lang": "java",
+   "version": "5.17.0",
+   "mode": "proxy",
+   "app": "dm-java-5.17.0",
+   "meta": {
+    "driver": "java 5.17.0",
+    "server": "4.4.30",
+    "app": "dm-java-5.17.0",
+    "java": "21.0.8"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 2,
+     "detail": ""
+    },
+    {
+     "check": "connect.hello_is_mongos",
+     "status": "pass",
+     "ms": 1,
+     "detail": "maxWireVersion=9"
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 1,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 53,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 21,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 25,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 20,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 386,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 15,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 47,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 77,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 21,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "pass",
+     "ms": 34,
+     "detail": ""
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 15,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 58,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 70,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 1561,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_threads",
+     "status": "pass",
+     "ms": 1174,
+     "detail": ""
+    },
+    {
+     "check": "secondary_reads.uri_collection_preferred",
+     "status": "pass",
+     "ms": 68,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "uri.two_hosts",
+     "status": "pass",
+     "ms": 9,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 7,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "fail",
+     "ms": 5,
+     "detail": "MongoCommandException: Command execution failed on MongoDB server with error 40415 (Location40415): 'BSON field 'insert.apiVersion' is an unknown field.' on server 127.0.0.1:27016. The full response is {\"operationTime\": {\"$timestamp\": {\"t\": 1797145742, \"i\": 34}}, \"ok\": 0.0, \"errmsg\": \"BSON field 'in"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    },
+    {
+     "check": "refused.replicaSet_in_uri",
+     "status": "refused",
+     "ms": 4009,
+     "detail": "MongoTimeoutException: Timed out while waiting for a server that matches ReadPreferenceServerSelector{readPreference=primary}. Client view of cluster state is {type=REPLICA_SET, servers=[{address=127.0.0.1:27016, type=UNKNOWN, state=CONNECTING}]"
+    },
+    {
+     "check": "refused.loadBalanced_true",
+     "status": "refused",
+     "ms": 11,
+     "detail": "MongoClientException: Driver attempted to initialize in load balancing mode, but the server does not support this mode"
+    },
+    {
+     "check": "auth.scram_sha256_explicit",
+     "status": "pass",
+     "ms": 84,
+     "detail": ""
+    },
+    {
+     "check": "auth.default_mechanism_negotiated",
+     "status": "pass",
+     "ms": 71,
+     "detail": ""
+    },
+    {
+     "check": "auth.wrong_password_rejected",
+     "status": "pass",
+     "ms": 279,
+     "detail": ""
+    },
+    {
+     "check": "auth.no_login_is_unauthorized",
+     "status": "pass",
+     "ms": 5,
+     "detail": ""
+    },
+    {
+     "check": "auth.scram_sha1_refused",
+     "status": "refused",
+     "ms": 3,
+     "detail": "MongoSecurityException: Exception authenticating MongoCredential{mechanism=SCRAM-SHA-1, userName=<hidden>, source='admin', password=<hidden>, mechanismProperties=<hidden>} | cause MongoCommandException: Command execution failed on MongoDB server with error 334 (MechanismUnavailable): 'Unsupported au"
+    },
+    {
+     "check": "tls.server_tls",
+     "status": "pass",
+     "ms": 176,
+     "detail": ""
+    },
+    {
+     "check": "tls.client_certificate",
+     "status": "pass",
+     "ms": 225,
+     "detail": ""
+    },
+    {
+     "check": "refused.mtls_without_client_certificate",
+     "status": "refused",
+     "ms": 4009,
+     "detail": "MongoTimeoutException: Timed out while waiting for a server that matches ReadPreferenceServerSelector{readPreference=primary}. Client view of cluster state is {type=UNKNOWN, servers=[{address=127.0.0.1:27019, type=UNKNOWN, state=CONNECTING, exception={com.mongodb.MongoSocketReadException: Exception "
+    },
+    {
+     "check": "proxy.appname_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "operations=7116"
+    },
+    {
+     "check": "proxy.secondary_reads_routed",
+     "status": "pass",
+     "ms": 0,
+     "detail": "reads sent to a secondary: 61 (expected at least 60 of 80)"
+    },
+    {
+     "check": "proxy.injected_failures_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "errors counted for the app: 23 (the two failpoints must each have failed one insert)"
+    }
+   ],
+   "seconds": 12.9,
+   "exit": 0
+  },
+  {
+   "lang": "java",
+   "version": "5.17.0",
+   "mode": "control",
+   "app": "dm-java-5.17.0-ctl",
+   "meta": {
+    "driver": "java 5.17.0",
+    "server": "4.4.30",
+    "app": "dm-java-5.17.0-ctl",
+    "java": "21.0.8"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 1,
+     "detail": ""
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 1,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 52,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 19,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 23,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 20,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 277,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 14,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 51,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 75,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 17,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "pass",
+     "ms": 34,
+     "detail": ""
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 15,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 12,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "pass",
+     "ms": 540,
+     "detail": ""
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 58,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 69,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 1408,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_threads",
+     "status": "pass",
+     "ms": 1060,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 9,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "fail",
+     "ms": 7,
+     "detail": "MongoCommandException: Command execution failed on MongoDB server with error 40415 (Location40415): 'BSON field 'insert.apiVersion' is an unknown field.' on server 127.0.0.1:27020. The full response is {\"operationTime\": {\"$timestamp\": {\"t\": 1797145756, \"i\": 978}}, \"ok\": 0.0, \"errmsg\": \"BSON field 'i"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 6,
+     "detail": ""
+    }
+   ],
+   "seconds": 4.1,
+   "exit": 0
+  },
+  {
+   "lang": "go",
+   "version": "v1.17.10",
+   "mode": "proxy",
+   "app": "dm-go-v1.17.10",
+   "meta": {
+    "app": "dm-go-v1.17.10",
+    "driver": "go v1.17.10",
+    "server": "4.4.30"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "detail": "",
+     "ms": 0,
+     "status": "pass"
+    },
+    {
+     "check": "connect.hello_is_mongos",
+     "detail": "",
+     "ms": 0,
+     "status": "pass"
+    },
+    {
+     "check": "connect.buildinfo",
+     "detail": "",
+     "ms": 0,
+     "status": "pass"
+    },
+    {
+     "check": "crud.insert",
+     "detail": "",
+     "ms": 19,
+     "status": "pass"
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "detail": "",
+     "ms": 7,
+     "status": "pass"
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "detail": "",
+     "ms": 11,
+     "status": "pass"
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "detail": "",
+     "ms": 13,
+     "status": "pass"
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "detail": "",
+     "ms": 249,
+     "status": "pass"
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "detail": "",
+     "ms": 13,
+     "status": "pass"
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "detail": "",
+     "ms": 53,
+     "status": "pass"
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "detail": "",
+     "ms": 69,
+     "status": "pass"
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "detail": "",
+     "ms": 18,
+     "status": "pass"
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "detail": "",
+     "ms": 39,
+     "status": "pass"
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "detail": "",
+     "ms": 17,
+     "status": "pass"
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "detail": "",
+     "ms": 12,
+     "status": "pass"
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "detail": "",
+     "ms": 17,
+     "status": "pass"
+    },
+    {
+     "check": "changestream.watch_resume",
+     "detail": "",
+     "ms": 26,
+     "status": "pass"
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "detail": "",
+     "ms": 60,
+     "status": "pass"
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "detail": "",
+     "ms": 1169,
+     "status": "pass"
+    },
+    {
+     "check": "concurrency.32_goroutines",
+     "detail": "",
+     "ms": 938,
+     "status": "pass"
+    },
+    {
+     "check": "secondary_reads.uri_collection_preferred",
+     "detail": "",
+     "ms": 67,
+     "status": "pass"
+    },
+    {
+     "check": "uri.directConnection",
+     "detail": "",
+     "ms": 10,
+     "status": "pass"
+    },
+    {
+     "check": "uri.two_hosts",
+     "detail": "",
+     "ms": 3,
+     "status": "pass"
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "detail": "",
+     "ms": 3,
+     "status": "pass"
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "detail": "(Location40415) BSON field 'insert.apiVersion' is an unknown field.",
+     "ms": 2,
+     "status": "fail"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "detail": "",
+     "ms": 4,
+     "status": "pass"
+    },
+    {
+     "check": "refused.replicaSet_in_uri",
+     "detail": "server selection error: server selection timeout, current topology: { Type: ReplicaSetNoPrimary, Servers: [] }",
+     "ms": 4000,
+     "status": "refused"
+    },
+    {
+     "check": "refused.loadBalanced_true",
+     "detail": "connection() error occurred during connection handshake: driver attempted to initialize in load balancing mode, but the server does not support this mode",
+     "ms": 5,
+     "status": "refused"
+    },
+    {
+     "check": "auth.scram_sha256_explicit",
+     "detail": "",
+     "ms": 19,
+     "status": "pass"
+    },
+    {
+     "check": "auth.default_mechanism_negotiated",
+     "detail": "",
+     "ms": 12,
+     "status": "pass"
+    },
+    {
+     "check": "auth.wrong_password_rejected",
+     "detail": "",
+     "ms": 259,
+     "status": "pass"
+    },
+    {
+     "check": "auth.no_login_is_unauthorized",
+     "detail": "",
+     "ms": 5,
+     "status": "pass"
+    },
+    {
+     "check": "auth.scram_sha1_refused",
+     "detail": "connection() error occurred during connection handshake: auth error: sasl conversation error: unable to authenticate using mechanism \"SCRAM-SHA-1\": (MechanismUnavailable) Unsupported authentication mechanism",
+     "ms": 3,
+     "status": "refused"
+    },
+    {
+     "check": "tls.server_tls",
+     "detail": "",
+     "ms": 22,
+     "status": "pass"
+    },
+    {
+     "check": "tls.client_certificate",
+     "detail": "",
+     "ms": 24,
+     "status": "pass"
+    },
+    {
+     "check": "refused.mtls_without_client_certificate",
+     "detail": "server selection error: server selection timeout, current topology: { Type: Unknown, Servers: [{ Addr: 127.0.0.1:27019, Type: Unknown, Last error:  connection(127.0.0.1:27019[-75]) incomplete read of message header: remote error: tls: certificate required: connection(127.0.0.1:27019[-75]) incomplete",
+     "ms": 4001,
+     "status": "refused"
+    },
+    {
+     "check": "proxy.appname_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "operations=7106"
+    },
+    {
+     "check": "proxy.secondary_reads_routed",
+     "status": "pass",
+     "ms": 0,
+     "detail": "reads sent to a secondary: 61 (expected at least 60 of 80)"
+    },
+    {
+     "check": "proxy.injected_failures_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "errors counted for the app: 23 (the two failpoints must each have failed one insert)"
+    }
+   ],
+   "seconds": 11.3,
+   "exit": 0
+  },
+  {
+   "lang": "go",
+   "version": "v1.17.10",
+   "mode": "control",
+   "app": "dm-go-v1.17.10-ctl",
+   "meta": {
+    "app": "dm-go-v1.17.10-ctl",
+    "driver": "go v1.17.10",
+    "server": "4.4.30"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "detail": "",
+     "ms": 0,
+     "status": "pass"
+    },
+    {
+     "check": "connect.buildinfo",
+     "detail": "",
+     "ms": 0,
+     "status": "pass"
+    },
+    {
+     "check": "crud.insert",
+     "detail": "",
+     "ms": 19,
+     "status": "pass"
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "detail": "",
+     "ms": 7,
+     "status": "pass"
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "detail": "",
+     "ms": 11,
+     "status": "pass"
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "detail": "",
+     "ms": 13,
+     "status": "pass"
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "detail": "",
+     "ms": 190,
+     "status": "pass"
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "detail": "",
+     "ms": 10,
+     "status": "pass"
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "detail": "",
+     "ms": 46,
+     "status": "pass"
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "detail": "",
+     "ms": 71,
+     "status": "pass"
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "detail": "",
+     "ms": 15,
+     "status": "pass"
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "detail": "",
+     "ms": 28,
+     "status": "pass"
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "detail": "",
+     "ms": 16,
+     "status": "pass"
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "detail": "",
+     "ms": 7,
+     "status": "pass"
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "detail": "",
+     "ms": 60,
+     "status": "pass"
+    },
+    {
+     "check": "changestream.watch_resume",
+     "detail": "",
+     "ms": 21,
+     "status": "pass"
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "detail": "",
+     "ms": 61,
+     "status": "pass"
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "detail": "",
+     "ms": 1113,
+     "status": "pass"
+    },
+    {
+     "check": "concurrency.32_goroutines",
+     "detail": "",
+     "ms": 871,
+     "status": "pass"
+    },
+    {
+     "check": "uri.directConnection",
+     "detail": "",
+     "ms": 8,
+     "status": "pass"
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "detail": "",
+     "ms": 3,
+     "status": "pass"
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "detail": "(Location40415) BSON field 'insert.apiVersion' is an unknown field.",
+     "ms": 2,
+     "status": "fail"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "detail": "",
+     "ms": 6,
+     "status": "pass"
+    }
+   ],
+   "seconds": 2.6,
+   "exit": 0
+  },
+  {
+   "lang": "go",
+   "version": "v2.11.0",
+   "mode": "proxy",
+   "app": "dm-go-v2.11.0",
+   "meta": {
+    "app": "dm-go-v2.11.0",
+    "driver": "go v2.11.0",
+    "server": "4.4.30"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "detail": "",
+     "ms": 0,
+     "status": "pass"
+    },
+    {
+     "check": "connect.hello_is_mongos",
+     "detail": "",
+     "ms": 0,
+     "status": "pass"
+    },
+    {
+     "check": "connect.buildinfo",
+     "detail": "",
+     "ms": 0,
+     "status": "pass"
+    },
+    {
+     "check": "crud.insert",
+     "detail": "",
+     "ms": 21,
+     "status": "pass"
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "detail": "",
+     "ms": 8,
+     "status": "pass"
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "detail": "",
+     "ms": 14,
+     "status": "pass"
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "detail": "",
+     "ms": 14,
+     "status": "pass"
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "detail": "",
+     "ms": 268,
+     "status": "pass"
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "detail": "",
+     "ms": 12,
+     "status": "pass"
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "detail": "",
+     "ms": 49,
+     "status": "pass"
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "detail": "",
+     "ms": 103,
+     "status": "pass"
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "detail": "",
+     "ms": 30,
+     "status": "pass"
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "detail": "",
+     "ms": 26,
+     "status": "pass"
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "detail": "",
+     "ms": 13,
+     "status": "pass"
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "detail": "",
+     "ms": 10,
+     "status": "pass"
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "detail": "",
+     "ms": 15,
+     "status": "pass"
+    },
+    {
+     "check": "changestream.watch_resume",
+     "detail": "",
+     "ms": 20,
+     "status": "pass"
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "detail": "",
+     "ms": 50,
+     "status": "pass"
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "detail": "",
+     "ms": 1218,
+     "status": "pass"
+    },
+    {
+     "check": "concurrency.32_goroutines",
+     "detail": "",
+     "ms": 907,
+     "status": "pass"
+    },
+    {
+     "check": "secondary_reads.uri_collection_preferred",
+     "detail": "",
+     "ms": 58,
+     "status": "pass"
+    },
+    {
+     "check": "uri.directConnection",
+     "detail": "",
+     "ms": 9,
+     "status": "pass"
+    },
+    {
+     "check": "uri.two_hosts",
+     "detail": "",
+     "ms": 2,
+     "status": "pass"
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "detail": "",
+     "ms": 3,
+     "status": "pass"
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "detail": "(Location40415) BSON field 'insert.apiVersion' is an unknown field.",
+     "ms": 2,
+     "status": "fail"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "detail": "",
+     "ms": 4,
+     "status": "pass"
+    },
+    {
+     "check": "refused.replicaSet_in_uri",
+     "detail": "server selection error: context deadline exceeded, current topology: { Type: ReplicaSetNoPrimary, Servers: [] }",
+     "ms": 4001,
+     "status": "refused"
+    },
+    {
+     "check": "refused.loadBalanced_true",
+     "detail": "connection() error occurred during connection handshake: driver attempted to initialize in load balancing mode, but the server does not support this mode",
+     "ms": 3,
+     "status": "refused"
+    },
+    {
+     "check": "auth.scram_sha256_explicit",
+     "detail": "",
+     "ms": 17,
+     "status": "pass"
+    },
+    {
+     "check": "auth.default_mechanism_negotiated",
+     "detail": "",
+     "ms": 11,
+     "status": "pass"
+    },
+    {
+     "check": "auth.wrong_password_rejected",
+     "detail": "",
+     "ms": 259,
+     "status": "pass"
+    },
+    {
+     "check": "auth.no_login_is_unauthorized",
+     "detail": "",
+     "ms": 4,
+     "status": "pass"
+    },
+    {
+     "check": "auth.scram_sha1_refused",
+     "detail": "connection() error occurred during connection handshake: auth error: sasl conversation error: unable to authenticate using mechanism \"SCRAM-SHA-1\": (MechanismUnavailable) Unsupported authentication mechanism",
+     "ms": 2,
+     "status": "refused"
+    },
+    {
+     "check": "tls.server_tls",
+     "detail": "",
+     "ms": 19,
+     "status": "pass"
+    },
+    {
+     "check": "tls.client_certificate",
+     "detail": "",
+     "ms": 20,
+     "status": "pass"
+    },
+    {
+     "check": "refused.mtls_without_client_certificate",
+     "detail": "server selection error: context deadline exceeded, current topology: { Type: Unknown, Servers: [{ Addr: 127.0.0.1:27019, Type: Unknown, Last error: connection(127.0.0.1:27019[-75]) incomplete read of message header: remote error: tls: certificate required }, ] }",
+     "ms": 4000,
+     "status": "refused"
+    },
+    {
+     "check": "proxy.appname_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "operations=7104"
+    },
+    {
+     "check": "proxy.secondary_reads_routed",
+     "status": "pass",
+     "ms": 0,
+     "detail": "reads sent to a secondary: 61 (expected at least 60 of 80)"
+    },
+    {
+     "check": "proxy.injected_failures_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "errors counted for the app: 22 (the two failpoints must each have failed one insert)"
+    }
+   ],
+   "seconds": 11.3,
+   "exit": 0
+  },
+  {
+   "lang": "go",
+   "version": "v2.11.0",
+   "mode": "control",
+   "app": "dm-go-v2.11.0-ctl",
+   "meta": {
+    "app": "dm-go-v2.11.0-ctl",
+    "driver": "go v2.11.0",
+    "server": "4.4.30"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "detail": "",
+     "ms": 0,
+     "status": "pass"
+    },
+    {
+     "check": "connect.buildinfo",
+     "detail": "",
+     "ms": 0,
+     "status": "pass"
+    },
+    {
+     "check": "crud.insert",
+     "detail": "",
+     "ms": 21,
+     "status": "pass"
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "detail": "",
+     "ms": 7,
+     "status": "pass"
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "detail": "",
+     "ms": 10,
+     "status": "pass"
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "detail": "",
+     "ms": 10,
+     "status": "pass"
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "detail": "",
+     "ms": 177,
+     "status": "pass"
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "detail": "",
+     "ms": 9,
+     "status": "pass"
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "detail": "",
+     "ms": 38,
+     "status": "pass"
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "detail": "",
+     "ms": 102,
+     "status": "pass"
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "detail": "",
+     "ms": 18,
+     "status": "pass"
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "detail": "",
+     "ms": 26,
+     "status": "pass"
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "detail": "",
+     "ms": 13,
+     "status": "pass"
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "detail": "",
+     "ms": 7,
+     "status": "pass"
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "detail": "",
+     "ms": 16,
+     "status": "pass"
+    },
+    {
+     "check": "changestream.watch_resume",
+     "detail": "",
+     "ms": 19,
+     "status": "pass"
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "detail": "",
+     "ms": 47,
+     "status": "pass"
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "detail": "",
+     "ms": 1212,
+     "status": "pass"
+    },
+    {
+     "check": "concurrency.32_goroutines",
+     "detail": "",
+     "ms": 921,
+     "status": "pass"
+    },
+    {
+     "check": "uri.directConnection",
+     "detail": "",
+     "ms": 10,
+     "status": "pass"
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "detail": "",
+     "ms": 5,
+     "status": "pass"
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "detail": "(Location40415) BSON field 'insert.apiVersion' is an unknown field.",
+     "ms": 3,
+     "status": "fail"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "detail": "",
+     "ms": 5,
+     "status": "pass"
+    }
+   ],
+   "seconds": 2.7,
+   "exit": 0
+  },
+  {
+   "lang": "ruby",
+   "version": "2.19.3",
+   "mode": "proxy",
+   "app": "dm-ruby-2.19.3",
+   "meta": {
+    "driver": "ruby mongo 2.19.3",
+    "server": "4.4.30",
+    "app": "dm-ruby-2.19.3",
+    "ruby": "2.6.10"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 1,
+     "detail": ""
+    },
+    {
+     "check": "connect.hello_is_mongos",
+     "status": "pass",
+     "ms": 0,
+     "detail": "maxWireVersion=9"
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 1,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 37,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 9,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 14,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 17,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 376,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 17,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 48,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 80,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 24,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "pass",
+     "ms": 33,
+     "detail": ""
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "pass",
+     "ms": 15,
+     "detail": ""
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 1674,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 75,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 2151,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_threads",
+     "status": "pass",
+     "ms": 2224,
+     "detail": ""
+    },
+    {
+     "check": "secondary_reads.uri_collection_preferred",
+     "status": "pass",
+     "ms": 82,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 10,
+     "detail": ""
+    },
+    {
+     "check": "uri.two_hosts",
+     "status": "pass",
+     "ms": 4,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 4,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "fail",
+     "ms": 3,
+     "detail": "Mongo::Error::OperationFailure: [40415:Location40415]: BSON field 'insert.apiVersion' is an unknown field. (on 127.0.0.1:27016, modern retry, attempt 1)"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 6,
+     "detail": ""
+    },
+    {
+     "check": "refused.replicaSet_in_uri",
+     "status": "refused",
+     "ms": 502,
+     "detail": "Mongo::Error::NoServerAvailable: Cluster has no addresses, and therefore will never have a server"
+    },
+    {
+     "check": "refused.loadBalanced_true",
+     "status": "refused",
+     "ms": 8,
+     "detail": "Mongo::Error::MissingServiceId: The server at 127.0.0.1:27016 did not provide a service id in handshake response"
+    },
+    {
+     "check": "auth.scram_sha256_explicit",
+     "status": "pass",
+     "ms": 46,
+     "detail": ""
+    },
+    {
+     "check": "auth.default_mechanism_negotiated",
+     "status": "pass",
+     "ms": 13,
+     "detail": ""
+    },
+    {
+     "check": "auth.wrong_password_rejected",
+     "status": "pass",
+     "ms": 270,
+     "detail": ""
+    },
+    {
+     "check": "auth.no_login_is_unauthorized",
+     "status": "pass",
+     "ms": 8,
+     "detail": ""
+    },
+    {
+     "check": "auth.scram_sha1_refused",
+     "status": "refused",
+     "ms": 6,
+     "detail": "Mongo::Auth::Unauthorized: User app-0007 (mechanism: scram) is not authorized to access dm_ruby_2_19_3_123621 (auth source: admin, used mechanism: SCRAM-SHA-1, used server: 127.0.0.1:27017 (MONGOS)): [334:MechanismUnavailable]: Unsupported authentication mechanism"
+    },
+    {
+     "check": "tls.server_tls",
+     "status": "pass",
+     "ms": 26,
+     "detail": ""
+    },
+    {
+     "check": "tls.client_certificate",
+     "status": "pass",
+     "ms": 30,
+     "detail": ""
+    },
+    {
+     "check": "refused.mtls_without_client_certificate",
+     "status": "refused",
+     "ms": 4505,
+     "detail": "Mongo::Error::NoServerAvailable: No primary_preferred server is available in cluster: #<Cluster topology=Unknown[127.0.0.1:27019] servers=[#<Server address=127.0.0.1:27019 UNKNOWN>]> with timeout=4.0, LT=0.015"
+    },
+    {
+     "check": "proxy.appname_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "operations=7113"
+    },
+    {
+     "check": "proxy.secondary_reads_routed",
+     "status": "pass",
+     "ms": 0,
+     "detail": "reads sent to a secondary: 61 (expected at least 60 of 80)"
+    },
+    {
+     "check": "proxy.injected_failures_seen",
+     "status": "pass",
+     "ms": 0,
+     "detail": "errors counted for the app: 23 (the two failpoints must each have failed one insert)"
+    }
+   ],
+   "seconds": 12.9,
+   "exit": 0
+  },
+  {
+   "lang": "ruby",
+   "version": "2.19.3",
+   "mode": "control",
+   "app": "dm-ruby-2.19.3-ctl",
+   "meta": {
+    "driver": "ruby mongo 2.19.3",
+    "server": "4.4.30",
+    "app": "dm-ruby-2.19.3-ctl",
+    "ruby": "2.6.10"
+   },
+   "checks": [
+    {
+     "check": "connect.ping",
+     "status": "pass",
+     "ms": 0,
+     "detail": ""
+    },
+    {
+     "check": "connect.buildinfo",
+     "status": "pass",
+     "ms": 0,
+     "detail": ""
+    },
+    {
+     "check": "crud.insert",
+     "status": "pass",
+     "ms": 31,
+     "detail": ""
+    },
+    {
+     "check": "crud.find_count_distinct",
+     "status": "pass",
+     "ms": 7,
+     "detail": ""
+    },
+    {
+     "check": "crud.update_replace_delete",
+     "status": "pass",
+     "ms": 12,
+     "detail": ""
+    },
+    {
+     "check": "bulk.ordered_and_unordered",
+     "status": "pass",
+     "ms": 12,
+     "detail": ""
+    },
+    {
+     "check": "cursor.getmore_and_close",
+     "status": "pass",
+     "ms": 291,
+     "detail": ""
+    },
+    {
+     "check": "aggregate.group_out_lookup",
+     "status": "pass",
+     "ms": 17,
+     "detail": ""
+    },
+    {
+     "check": "index.create_unique_dupkey",
+     "status": "pass",
+     "ms": 48,
+     "detail": ""
+    },
+    {
+     "check": "errors.codes_pass_through",
+     "status": "pass",
+     "ms": 81,
+     "detail": ""
+    },
+    {
+     "check": "writeconcern.majority_and_w0",
+     "status": "pass",
+     "ms": 18,
+     "detail": ""
+    },
+    {
+     "check": "txn.commit_abort_callback",
+     "status": "fail",
+     "ms": 24,
+     "detail": "Mongo::Error::InvalidTransactionOperation: read preference in a transaction must be primary (requested: primaryPreferred) (on 127.0.0.1:27020)"
+    },
+    {
+     "check": "session.causal_secondary_preferred",
+     "status": "pass",
+     "ms": 16,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_error_6",
+     "status": "pass",
+     "ms": 12,
+     "detail": ""
+    },
+    {
+     "check": "retry.write_after_connection_closed",
+     "status": "fail",
+     "ms": 516,
+     "detail": "Mongo::Error::SocketError: EOFError: end of file reached (for 127.0.0.1:27020 (no TLS)) (on 127.0.0.1:27020, connection 1:1)"
+    },
+    {
+     "check": "changestream.watch_resume",
+     "status": "pass",
+     "ms": 1678,
+     "detail": ""
+    },
+    {
+     "check": "gridfs.1mb_roundtrip",
+     "status": "pass",
+     "ms": 69,
+     "detail": ""
+    },
+    {
+     "check": "large.10mb_doc_and_60mb_batch",
+     "status": "pass",
+     "ms": 1924,
+     "detail": ""
+    },
+    {
+     "check": "concurrency.32_threads",
+     "status": "pass",
+     "ms": 2123,
+     "detail": ""
+    },
+    {
+     "check": "uri.directConnection",
+     "status": "pass",
+     "ms": 11,
+     "detail": ""
+    },
+    {
+     "check": "uri.compressors_zlib",
+     "status": "pass",
+     "ms": 5,
+     "detail": ""
+    },
+    {
+     "check": "uri.serverApi_v1",
+     "status": "fail",
+     "ms": 4,
+     "detail": "Mongo::Error::OperationFailure: [40415:Location40415]: BSON field 'insert.apiVersion' is an unknown field. (on 127.0.0.1:27020, legacy retry, attempt 1)"
+    },
+    {
+     "check": "uri.readConcern_writeConcern_retry_options",
+     "status": "pass",
+     "ms": 6,
+     "detail": ""
+    }
+   ],
+   "seconds": 7.3,
+   "exit": 0
+  }
+ ],
+ "when": "2026-12-13 12:40"
+}

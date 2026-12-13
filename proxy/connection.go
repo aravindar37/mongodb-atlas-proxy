@@ -289,7 +289,19 @@ func (c *connection) handleMessage() (err error) {
 		res, err = c.roundTrip(req, isMaster, tags)
 		c.release(admitted) // the operation is no longer running at Atlas, whatever the result
 		if err != nil {
-			return
+			// A failure of the proxy itself is answered with an error reply and the connection stays open; only a
+			// request that has no reply form (an unacknowledged write) ends the connection, as it did before.
+			reply, f := mongo.FailureReply(op, err)
+			if reply == nil {
+				if f != nil {
+					c.log.Warn("Request failed and has no reply form: closing the connection", zap.Error(f))
+				}
+				return
+			}
+			c.log.Debug("Request failed in the proxy", zap.Error(f), zap.Int32("code", f.Code))
+			req.Meta.Failed, req.Meta.ErrCode = true, f.Code
+			local = f.Local
+			res, err = reply, nil
 		}
 	}
 
@@ -527,7 +539,7 @@ func (c *connection) roundTrip(msg *mongo.Message, isMaster bool, tags []string)
 	if dynamic.DisableWrites {
 		command, _ := msg.Op.CommandAndCollection()
 		if mongo.IsWrite(command) {
-			return nil, fmt.Errorf("writes are disabled for address: %s", c.address)
+			return nil, mongo.WritesDisabledFailure()
 		}
 	}
 
@@ -537,7 +549,7 @@ func (c *connection) roundTrip(msg *mongo.Message, isMaster bool, tags []string)
 	}
 	client := c.mongoLookup(redirectTo)
 	if client == nil {
-		return nil, fmt.Errorf("mongo client not found for address: %s", c.address)
+		return nil, mongo.NoClusterFailure()
 	}
 
 	if isMaster {

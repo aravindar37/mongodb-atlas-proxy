@@ -290,3 +290,54 @@ func mongoConnect(uri string, opts ...*options.ClientOptions) (*mongo.Client, er
 	all := append([]*options.ClientOptions{options.Client().ApplyURI(uri).SetRetryWrites(false)}, opts...)
 	return mongo.Connect(ctx, all...)
 }
+
+// The accuracy check of the plan (6.5): the count of an app's operations equals what the app sent, exactly. A driver also
+// sends traffic of its own (monitoring heartbeats, logins, ping, the clean-up of sessions); that is counted in the class
+// handshake, apart, and is not part of "operations". Before this was separated, the proxy counted 1.6% to 5% more requests
+// than a client had sent, depending on how long the connections lived.
+func TestOperationsEqualWhatTheAppSent(t *testing.T) {
+	rec := telemetry.New(zap.NewNop(), telemetry.Options{Enabled: true, Level: telemetry.LevelLatency, Window: time.Hour})
+	port := startTelemetryProxy(t, rec)
+	uri := fmt.Sprintf("mongodb://localhost:%d/test?retryWrites=false", port)
+
+	// a short heartbeat, so that the driver's own traffic is certain to be in the count
+	c, err := mongoConnect(uri, options.Client().SetAppName("app-acc").SetHeartbeatInterval(500*time.Millisecond).SetMaxPoolSize(4))
+	assert.Nil(t, err)
+	col := c.Database("tel_acc").Collection("things")
+	_, _ = col.DeleteMany(ctx, bson.D{{}}) // 1 delete
+	const n = 200
+	sent := int64(1)
+	for i := 0; i < n; i++ {
+		_, err = col.InsertOne(ctx, bson.D{{Key: "n", Value: i}})
+		assert.Nil(t, err)
+		_, err = col.CountDocuments(ctx, bson.D{{Key: "n", Value: i}}) // an aggregate
+		assert.Nil(t, err)
+		_, err = col.UpdateOne(ctx, bson.D{{Key: "n", Value: i}}, bson.D{{Key: "$set", Value: bson.D{{Key: "x", Value: 1}}}})
+		assert.Nil(t, err)
+		sent += 3
+	}
+	time.Sleep(1500 * time.Millisecond) // a few heartbeats
+	assert.Nil(t, c.Disconnect(ctx))    // sends endSessions
+
+	settle(rec, "app-acc")
+	var st map[string]any
+	for _, a := range rec.Status()["apps"].([]map[string]any) {
+		if a["app"] == "app-acc" {
+			st = a
+		}
+	}
+	if !assert.NotNil(t, st) {
+		return
+	}
+	classes := st["classes"].(map[string]int64)
+	assert.Equal(t, sent, st["operations"], "every operation of the app is counted once, and nothing else")
+	assert.EqualValues(t, 2*n+1, classes["write"], "n inserts, n updates, one delete")
+	assert.EqualValues(t, n, classes["read"], "n counts")
+	assert.Greater(t, classes["handshake"], int64(0), "the driver's own traffic is counted, apart")
+	assert.Greater(t, st["requests"].(int64), st["operations"].(int64), "requests also holds the driver's own traffic")
+	assert.Equal(t, st["requests"].(int64), st["operations"].(int64)+classes["handshake"])
+
+	var buf bytes.Buffer
+	rec.WritePrometheus(&buf)
+	assert.Contains(t, buf.String(), fmt.Sprintf(`atlasproxy_app_operations_total{cluster="test-cluster",app="app-acc"} %d`, sent))
+}
