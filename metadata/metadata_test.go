@@ -65,6 +65,17 @@ func TestSettingsOfAProxyAreTheDefaultOverlaidByItsOwnDocument(t *testing.T) {
 	assert.Empty(t, snap.Settings)
 }
 
+func TestNumbersStoredAsDoublesAreReadAsIntegers(t *testing.T) {
+	// the shell and Compass store 100 as a double: the integer fields of the settings must still read it
+	doc := raw(t, bson.D{{Key: "_id", Value: "default"},
+		{Key: "throttle", Value: bson.D{{Key: "enabled", Value: true}, {Key: "default", Value: bson.D{{Key: "ops_per_sec", Value: 100.0}, {Key: "burst", Value: 246.0}, {Key: "max_delay_ms", Value: 0.5}}}}},
+		{Key: "list", Value: bson.A{1.0, 2.5, int64(3), int32(4), -7.0, 1e3}}})
+	snap, err := BuildSnapshot("p", []bson.Raw{doc}, nil)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"enabled":true,"default":{"ops_per_sec":100,"burst":246,"max_delay_ms":0.5}}`, string(snap.Settings["throttle"]))
+	assert.JSONEq(t, `[1,2.5,3,4,-7,1000]`, string(snap.Settings["list"]))
+}
+
 func TestUsersAreReadAndDisabledOnesSkipped(t *testing.T) {
 	off := raw(t, bson.D{{Key: "_id", Value: "app-0002"}, {Key: "disabled", Value: true}})
 	snap, err := BuildSnapshot("p", nil, []bson.Raw{userDoc(t, "app-0001", "pw", "app_0001", "app_0001_reports"), off})

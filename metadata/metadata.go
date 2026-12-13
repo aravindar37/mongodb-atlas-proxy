@@ -19,15 +19,18 @@
 package metadata
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -369,17 +372,54 @@ func BuildSnapshot(proxyID string, settingsDocs, userDocs []bson.Raw) (*Snapshot
 	return snap, nil
 }
 
-// topLevel converts a document to its top-level keys with the values as JSON (relaxed extended JSON).
+// topLevel converts a document to its top-level keys with the values as JSON (relaxed extended JSON). A number that
+// holds a whole value is written without a fraction: the shell and most tools store the number 100 as a double, and the
+// settings and users have integer fields that would not accept 100.0.
 func topLevel(d bson.Raw) (map[string]json.RawMessage, error) {
 	b, err := bson.MarshalExtJSON(d, false, false)
 	if err != nil {
 		return nil, err
 	}
-	m := map[string]json.RawMessage{}
-	if err := json.Unmarshal(b, &m); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var top map[string]any
+	if err := dec.Decode(&top); err != nil {
 		return nil, err
 	}
+	m := make(map[string]json.RawMessage, len(top))
+	for k, v := range top {
+		out, err := json.Marshal(wholeNumbers(v))
+		if err != nil {
+			return nil, err
+		}
+		m[k] = out
+	}
 	return m, nil
+}
+
+// wholeNumbers returns v with every json.Number that has a whole value (246.0, 1e3) as an integer.
+func wholeNumbers(v any) any {
+	switch x := v.(type) {
+	case json.Number:
+		if _, err := x.Int64(); err == nil {
+			return x
+		}
+		if f, err := x.Float64(); err == nil && f == math.Trunc(f) && math.Abs(f) < 1<<53 {
+			return json.Number(strconv.FormatInt(int64(f), 10))
+		}
+		return x
+	case map[string]any:
+		for k, e := range x {
+			x[k] = wholeNumbers(e)
+		}
+		return x
+	case []any:
+		for i, e := range x {
+			x[i] = wholeNumbers(e)
+		}
+		return x
+	}
+	return v
 }
 
 // ---- the cache file ----
