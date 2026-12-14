@@ -338,17 +338,17 @@ func cpuTicks() (ticks int64, rssKB int64, threads int64) {
 	if err == nil {
 		f := strings.Fields(string(b[strings.LastIndex(string(b), ")")+2:]))
 		var u, s int64
-		fmt.Sscan(f[11], &u)
-		fmt.Sscan(f[12], &s)
+		_, _ = fmt.Sscan(f[11], &u)
+		_, _ = fmt.Sscan(f[12], &s)
 		ticks = u + s
 	}
 	if b, err := os.ReadFile("/proc/self/status"); err == nil {
 		for _, l := range strings.Split(string(b), "\n") {
 			if strings.HasPrefix(l, "VmHWM:") {
-				fmt.Sscan(strings.Fields(l)[1], &rssKB)
+				_, _ = fmt.Sscan(strings.Fields(l)[1], &rssKB)
 			}
 			if strings.HasPrefix(l, "Threads:") {
-				fmt.Sscan(strings.Fields(l)[1], &threads)
+				_, _ = fmt.Sscan(strings.Fields(l)[1], &threads)
 			}
 		}
 	}

@@ -18,11 +18,13 @@ An app then connects to `mongodb://127.0.0.1:27016/`. All options, authenticatio
 
 | Folder | What is in it |
 |---|---|
-| [`proxy/`](proxy/) | Everything that is part of the proxy: the Go source (`server/` the listener and request path, `mongo/` wire protocol and upstream driver, `auth/`, `config/`, `metadata/`, `telemetry/`, `throttle/`, `lruttl/`, `util/`), the commands (`cmd/mongodb-atlas-proxy`, `cmd/metaseed`) and the Prometheus and Grafana dashboard files (`dashboard/`). The unit tests of a package sit next to it, as Go requires. |
+| [`proxy/`](proxy/) | Everything that is part of the proxy: the Go source (`server/` the listener and request path, `mongo/` wire protocol and upstream driver, `auth/`, `config/`, `metadata/`, `telemetry/`, `throttle/`, `lruttl/`, `util/`) and the commands (`cmd/mongodb-atlas-proxy`, `cmd/metaseed`). The unit tests of a package sit next to it, as Go requires. |
 | [`tests/`](tests/) | Everything that tests or measures the proxy from the outside: the API compatibility suite (`compat/`), the driver matrix and driver checks, the replica set scripts, and the load and measurement tools (`load/`: `writeload`, `appscale`, `lbcheck`, `featurecost`). |
 | [`docs/`](docs/) | The documentation: the [user guide](docs/user-guide.md), [design notes](docs/design-notes.md), [test results](docs/test-results.md) and the [compatibility reports](docs/compatibility/). See the [index](docs/README.md). |
 
 Build and CI files stay at the root because they apply to the whole module: `go.mod`, `Makefile`, `Dockerfile`, `docker-compose.yml`, `.golangci.yml` and `.github/`.
+
+The Prometheus and Grafana dashboard is not part of this repository: it is managed separately and needs only the proxy's `/metrics` endpoint.
 
 ## Common tasks
 

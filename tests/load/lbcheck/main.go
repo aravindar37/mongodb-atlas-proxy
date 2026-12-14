@@ -57,7 +57,7 @@ func main() {
 		fmt.Println("connect:", err)
 		os.Exit(1)
 	}
-	defer client.Disconnect(ctx)
+	defer func() { _ = client.Disconnect(ctx) }()
 	if err := client.Ping(ctx, nil); err != nil {
 		fmt.Println("ping:", err)
 		os.Exit(1)
@@ -189,7 +189,7 @@ func main() {
 	report(fmt.Sprintf("getMore: %d-doc cursors, %d getMore each, primary", *docs, getMores), cursorRun(items), *docs)
 	// the case where the second proxy has no cache entry for the cursor: a secondary read
 	sec := d.Collection("items", options.Collection().SetReadPreference(readpref.SecondaryPreferred()))
-	report(fmt.Sprintf("getMore: same cursors, secondaryPreferred (extra)"), cursorRun(sec), *docs)
+	report("getMore: same cursors, secondaryPreferred (extra)", cursorRun(sec), *docs)
 
 	_ = items.Drop(ctx)
 	_ = txnColl.Drop(ctx)
