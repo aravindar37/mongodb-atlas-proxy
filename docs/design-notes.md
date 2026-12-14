@@ -1,6 +1,6 @@
 # Design notes: changes that are not built yet, and what is left of those that are
 
-Assessments for changes that are still to do, written on 2026-12-13 and revised on 2026-12-14. They are analysis and recommendations, not decisions; decisions and tasks are tracked in the project plan. When a change is built, its behaviour moves to the [README](../README.md) and this note is trimmed to what is left.
+Assessments for changes that are still to do, written on 2026-12-13 and revised on 2026-12-14. They are analysis and recommendations, not decisions; decisions and tasks are tracked in the project plan. When a change is built, its behaviour moves to the [user guide](user-guide.md) and this note is trimmed to what is left.
 
 **Contents:** [Several proxy instances](#several-proxy-instances) · [The metadata store: what is left](#the-metadata-store-what-is-left) · [Apps with several databases: what is left](#apps-with-several-databases-what-is-left) · [Switching authentication on and enforcing throttling](#switching-authentication-on-and-enforcing-throttling) · [Slow requests and batch sizes in the dashboard](#slow-requests-and-batch-sizes-in-the-dashboard)
 
@@ -23,7 +23,7 @@ What a seed list does, and what to expect:
 
 ## The metadata store: what is left
 
-Built: see [Settings and users in a metadata store](../README.md#settings-and-users-in-a-metadata-store). What is left:
+Built: see [Settings and users in a metadata store](user-guide.md#settings-and-users-in-a-metadata-store). What is left:
 
 * The test used the same Atlas user for the metadata cluster and the data clusters. Use a user that can only read `proxy_meta.settings` and `proxy_meta.users`, keep the metadata cluster apart from the data it protects, and decide who may write to it (the documents hold password verifiers and the throttle limits).
 * Start-up with the store down waits for the driver's 10 s server selection before it falls back to the cache; a shorter fallback or a retry in the background is possible.
@@ -32,7 +32,7 @@ Built: see [Settings and users in a metadata store](../README.md#settings-and-us
 
 ## Apps with several databases: what is left
 
-Built: see [Keeping an app to its own databases](../README.md#keeping-an-app-to-its-own-databases--enforce-db). What is left: `listDatabases` is refused for every app. Answering it for an app would mean filtering the reply (the proxy forwards the original bytes of a reply) or adding a `filter` to the request; an app that needs its databases knows their names. Decide separately if an app turns out to need it.
+Built: see [Keeping an app to its own databases](user-guide.md#keeping-an-app-to-its-own-databases--enforce-db). What is left: `listDatabases` is refused for every app. Answering it for an app would mean filtering the reply (the proxy forwards the original bytes of a reply) or adding a `filter` to the request; an app that needs its databases knows their names. Decide separately if an app turns out to need it.
 
 ## Switching authentication on and enforcing throttling
 

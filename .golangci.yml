@@ -10,7 +10,7 @@ linters:
     rules:
       # these operations are deprecated, and we properly parse the replacement message type, but
       # support remains for the deprecated form of encoding
-      - path: mongo/operations.go
+      - path: proxy/mongo/operations.go
         text: 'SA1019: .*wiremessage\.(ReadQuery|OpQuery)'
     paths:
       - third_party$

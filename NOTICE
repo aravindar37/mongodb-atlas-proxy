@@ -13,7 +13,7 @@ developed by Coinbase and licensed under the Apache License, Version 2.0.
                      LICENSE file, which differs only in blank lines)
 
 The copyright and attribution notices of the upstream project have been retained. In particular
-lruttl/lruttl.go and lruttl/lruttl_test.go keep their own notice, "Copyright 2013 Google Inc." and
+proxy/lruttl/lruttl.go and proxy/lruttl/lruttl_test.go keep their own notice, "Copyright 2013 Google Inc." and
 "Copyright 2020 Coinbase", and are not changed in any way. The upstream project has no NOTICE file.
 
 Changes made to mongobetween
@@ -24,61 +24,65 @@ saying so. Changes:
 
   * Renamed the project to mongodb-atlas-proxy. The Go module path is now
     github.com/aravindar37/mongodb-atlas-proxy, so import paths changed in every package, including
-    the files that are otherwise unchanged (config/config_test.go, mongo/cursor_cache.go,
-    mongo/transaction_cache.go, util/statsd_test.go).
+    the files that are otherwise unchanged (proxy/config/config_test.go, proxy/mongo/cursor_cache.go,
+    proxy/mongo/transaction_cache.go, proxy/util/statsd_test.go).
     The binary is mongodb-atlas-proxy, the StatsD namespace is mongodb_atlas_proxy, and
     mongobetween.go was renamed main.go.
   * New package telemetry: per-application operation counts, latency, errors, bytes and documents per
     write batch, flushed in windows to the log, an NDJSON file, Prometheus text, a server-sent event
     stream and StatsD, plus an admin HTTP listener (/healthz, /metrics, /status, /telemetry/stream).
-  * New mongo/request.go: classifies each request once (command, class, database, collection,
+  * New proxy/mongo/request.go: classifies each request once (command, class, database, collection,
     appName, documents in a write batch).
-  * proxy/connection.go, proxy/proxy.go: identify the application from the appName of the connection
+  * proxy/server/connection.go, proxy/server/proxy.go: identify the application from the appName of the connection
     handshake (or a database name pattern), time each request from the moment it arrives, record it in
     telemetry.
-  * mongo/mongo.go, mongo/operations.go: collect per-request timing and server role for telemetry;
+  * proxy/mongo/mongo.go, proxy/mongo/operations.go: collect per-request timing and server role for telemetry;
     expose topology health.
-  * mongo/ismaster.go, mongo/command.go: the proxy answers isMaster and hello itself, reporting the
+  * proxy/mongo/ismaster.go, proxy/mongo/command.go: the proxy answers isMaster and hello itself, reporting the
     wire versions of the real servers instead of a fixed value, in the format of the request
     (OP_MSG or OP_REPLY), and without topologyVersion.
-  * proxy/dynamic.go, config/config.go, main.go: telemetry and admin flags, live switching of telemetry
+  * proxy/server/dynamic.go, proxy/config/config.go, proxy/cmd/mongodb-atlas-proxy/main.go: telemetry and admin flags, live switching of telemetry
     through the dynamic configuration file, telemetry start-up and shutdown.
   * Dockerfile, Makefile, go.mod, .github/workflows/workflow.yaml: new binary name; Go 1.21 in the
     build and CI (since the secondaryReads work: Go 1.26, read from go.mod); Go language version 1.26.
   * New package auth: SCRAM-SHA-256 login of clients (it uses github.com/xdg-go/scram, which the MongoDB Go
     driver also uses), a users file, and the rules that keep an app to its own databases. New files
-    mongo/reply.go (error and document replies, the command document of a request), proxy/security.go
-    (limits, TLS and identity settings) and config/security.go (their flags and the hash-password command).
-  * proxy/connection.go, proxy/proxy.go: limits on message size, connections, source addresses and time;
-    TLS; login and database rules; rate-limited logging of refusals and panics. proxy/dynamic.go: calls of
+    proxy/mongo/reply.go (error and document replies, the command document of a request), proxy/server/security.go
+    (limits, TLS and identity settings) and proxy/config/security.go (their flags and the hash-password command).
+  * proxy/server/connection.go, proxy/server/proxy.go: limits on message size, connections, source addresses and time;
+    TLS; login and database rules; rate-limited logging of refusals and panics. proxy/server/dynamic.go: calls of
     go-getter were serialized, since the library keeps shared state (a data race when two polls overlap); go-getter
-    is gone now, see proxy/source.go below.
-    mongo/ismaster.go: the hello reply can list the SASL mechanisms. telemetry/recorder.go, telemetry/admin.go:
+    is gone now, see proxy/server/source.go below.
+    proxy/mongo/ismaster.go: the hello reply can list the SASL mechanisms. proxy/telemetry/recorder.go, proxy/telemetry/admin.go:
     a cap on the number of app names and counters of refused connections and requests.
   * New package throttle: the per-app limiter (token buckets, a cap on operations running at once, observe,
-    delay and reject modes), its configuration, and the throttling flags in config/throttle.go. proxy/connection.go
-    asks it before each request is sent to Atlas; proxy/dynamic.go carries its limits in the dynamic file;
-    mongo/reply.go builds error replies with error labels; mongo/request.go also reports transaction statements;
+    delay and reject modes), its configuration, and the throttling flags in proxy/config/throttle.go. proxy/server/connection.go
+    asks it before each request is sent to Atlas; proxy/server/dynamic.go carries its limits in the dynamic file;
+    proxy/mongo/reply.go builds error replies with error labels; proxy/mongo/request.go also reports transaction statements;
     the telemetry package counts what the limiter decides.
   * Not carried over: .codeflow.yml, Coinbase's internal repository policy file.
-  * Replaced the deprecated io/ioutil package with io and os in proxy/dynamic.go, proxy/dynamic_test.go
-    and proxy/proxy_test.go.
-  * proxy/proxy_test.go: the test client sets retryWrites=false. Whether the proxy answers the handshake as
+  * Replaced the deprecated io/ioutil package with io and os in proxy/server/dynamic.go, proxy/server/dynamic_test.go
+    and proxy/server/proxy_test.go.
+  * proxy/server/proxy_test.go: the test client sets retryWrites=false. Whether the proxy answers the handshake as
     a standalone or as a shard router depends on whether it has already discovered its upstream server,
     and a standalone does not support retryable writes, so these tests failed at random (about 1 run
     in 10) with the unmodified upstream code.
-  * mongo/mongo_test.go: TestRoundTripProcessError now waits for the upstream server to be discovered
+  * proxy/mongo/mongo_test.go: TestRoundTripProcessError now waits for the upstream server to be discovered
     before it starts (ping = true). Without it the test raced the proxy's own start-up and failed on a
     cold start, also with the unmodified upstream code.
   * Added tests for the new code; the other upstream tests are kept.
-  * New folder mongo-api-compatibility-test: a MongoDB API compatibility suite (a separate Go module), its
+  * New folder tests/compat: a MongoDB API compatibility suite (a separate Go module), its
     results and reports. It is not part of mongobetween.
-  * proxy/source.go replaces go-getter: the dynamic configuration is read from a file, file://, http:// or https://
+  * Repository layout: the Go source moved from the repository root into proxy/ (the package that was called
+    proxy is now proxy/server, package server, and main.go is proxy/cmd/mongodb-atlas-proxy/main.go), the
+    tests and test tools into tests/, and the documentation into docs/. Only paths changed in this step; the
+    file names in the entries above are the current paths.
+  * proxy/server/source.go replaces go-getter: the dynamic configuration is read from a file, file://, http:// or https://
     only, capped at 8 MiB (go-getter had published vulnerabilities and fetched from S3, GCS and git). The MongoDB Go
-    driver is 1.17.10 (was 1.14.0), the Go toolchain 1.26.12, and govulncheck runs in CI. mongo/mongo.go: reading the
+    driver is 1.17.10 (was 1.14.0), the Go toolchain 1.26.12, and govulncheck runs in CI. proxy/mongo/mongo.go: reading the
     driver's private "deployment" field is checked at start-up.
-  * New file mongo/readpref.go and changes in mongo/mongo.go, mongo/cursor_cache.go, proxy/connection.go,
-    proxy/dynamic.go, config/config.go: reads that carry a read preference other than primary go to a server that
+  * New file proxy/mongo/readpref.go and changes in proxy/mongo/mongo.go, proxy/mongo/cursor_cache.go, proxy/server/connection.go,
+    proxy/server/dynamic.go, proxy/config/config.go: reads that carry a read preference other than primary go to a server that
     matches it (-honor-read-preference, or "ReadPreference" per cluster in the dynamic file); the database is part of
     the key of a cursor's server.
 
