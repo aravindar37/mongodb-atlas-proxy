@@ -1,5 +1,8 @@
 version: "2"
 linters:
+  enable:
+    # security checks, with a Go release that can read this module (the Gosec inside the Salus image cannot, see salus.yaml)
+    - gosec
   exclusions:
     generated: lax
     presets:
@@ -12,6 +15,20 @@ linters:
       # support remains for the deprecated form of encoding
       - path: proxy/mongo/operations.go
         text: 'SA1019: .*wiremessage\.(ReadQuery|OpQuery)'
+      # G115, integer conversions in the wire protocol: the checksum is reinterpreted, not converted (the bytes do not
+      # change), a byte of an int32 keeps its low 8 bits on purpose, and MongoDB error codes fit an int32
+      - path: proxy/mongo/(operations|request)\.go
+        linters: [gosec]
+        text: 'G115'
+      # G118, the poll loop of the metadata store is a background goroutine that Close stops; it has no request context
+      - path: proxy/metadata/metadata\.go
+        linters: [gosec]
+        text: 'G118'
+      # test code and the test and load tools (they write result files and use math/rand on purpose)
+      - path: ^tests/
+        linters: [gosec]
+      - path: _test\.go
+        linters: [gosec]
     paths:
       - third_party$
       - builtin$

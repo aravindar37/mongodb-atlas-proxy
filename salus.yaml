@@ -1,0 +1,14 @@
+# Salus configuration (https://github.com/coinbase/salus).
+#
+# Gosec is not in this list on purpose. The Gosec that is bundled in the coinbase/salus image (2.15.0, built with an old Go)
+# cannot read this module's go.mod (`go 1.26.0`, `toolchain`): it fails with "invalid go version" and scans nothing.
+# A current Gosec runs as a golangci-lint linter instead (see .golangci.yml and the lint job in .github/workflows).
+active_scanners:
+  - GoOSV
+  - GoPackageScanner
+  - GoVersionScanner
+  - PatternSearch
+  - RepoNotEmpty
+  - ReportGoDep
+  - Semgrep
+  - Trufflehog
