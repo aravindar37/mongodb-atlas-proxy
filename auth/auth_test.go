@@ -286,7 +286,7 @@ func BenchmarkPolicyCheck(b *testing.B) {
 	})
 	b.Run("with the last allowed database remembered", func(b *testing.B) {
 		b.ReportAllocs()
-		var last string
+		var last OwnedCache
 		for i := 0; i < b.N; i++ {
 			if p.CheckCached("app-0007", nil, "find", "app_0007", cmd, &last) != "" {
 				b.Fatal("denied")
@@ -298,13 +298,88 @@ func BenchmarkPolicyCheck(b *testing.B) {
 func TestCachedCheckNeverTurnsADenialIntoAnAllow(t *testing.T) {
 	p := &Policy{DBPattern: regexp.MustCompile(`^app_(\d+)$`), DBTemplate: "app-$1"}
 	cmd := doc(t, bson.D{})
-	var last string
+	var last OwnedCache
 	assert.Equal(t, "", p.CheckCached("app-0007", nil, "find", "app_0007", cmd, &last))
-	assert.Equal(t, "app_0007", last)
+	assert.Equal(t, "app_0007", last.db)
 	assert.NotEqual(t, "", p.CheckCached("app-0007", nil, "find", "app_0008", cmd, &last), "another database is still checked")
-	assert.Equal(t, "app_0007", last, "a denied database is not remembered")
+	assert.Equal(t, "app_0007", last.db, "a denied database is not remembered")
 	assert.NotEqual(t, "", p.CheckCached("app-0007", nil, "listDatabases", "app_0007", cmd, &last), "denied commands do not depend on the cache")
 	assert.NotEqual(t, "", p.CheckCached("app-0007", nil, "aggregate", "app_0007",
 		doc(t, bson.D{{Key: "pipeline", Value: pipe(bson.D{{Key: "$out", Value: bson.D{{Key: "db", Value: "x"}, {Key: "coll", Value: "y"}}}})}}), &last), "the aggregation check runs for a cached database too")
 	assert.Equal(t, p.Check("app-0007", nil, "find", "app_0008", cmd), p.CheckCached("app-0007", nil, "find", "app_0008", cmd, nil))
+}
+
+func TestPolicyDatabaseMap(t *testing.T) {
+	p := &Policy{DBPattern: regexp.MustCompile(`^app_(\d+)$`), DBTemplate: "app-$1"}
+	// a certificate identity has no users-file entry: only the pattern, so one database
+	assert.True(t, p.Owns("app-0007", nil, "app_0007"))
+	assert.False(t, p.Owns("app-0007", nil, "app_0007_reports"))
+
+	p.SetDatabaseMap(map[string]string{"app_0007_reports": "app-0007", "shared_ref": "app-0007", "app_0009": "app-0008"})
+	assert.True(t, p.Owns("app-0007", nil, "app_0007_reports"), "an assigned database belongs to the app, a certificate identity too")
+	assert.True(t, p.Owns("app-0007", nil, "app_0007"), "the pattern still works for the databases that are not assigned")
+	assert.False(t, p.Owns("app-0008", nil, "app_0007_reports"), "another app does not own an assigned database")
+	assert.True(t, p.Owns("app-0008", nil, "app_0009"), "the map names the owner")
+	assert.False(t, p.Owns("app-0009", nil, "app_0009"), "an assignment overrides the pattern: app_0009 now belongs to app-0008")
+
+	// removing the map goes back to the pattern
+	p.SetDatabaseMap(nil)
+	assert.False(t, p.Owns("app-0007", nil, "app_0007_reports"))
+	assert.True(t, p.Owns("app-0009", nil, "app_0009"))
+}
+
+func TestPolicyOwnedDatabaseInAnotherDatabaseStage(t *testing.T) {
+	p := &Policy{DBPattern: regexp.MustCompile(`^app_(\d+)$`), DBTemplate: "app-$1"}
+	p.SetDatabaseMap(map[string]string{"app_0007_reports": "app-0007"})
+	user := &User{Name: "app-0007", Databases: map[string]bool{"app_0007_archive": true}}
+	check := func(identity string, u *User, stages ...bson.D) string {
+		return p.Check(identity, u, "aggregate", "app_0007", doc(t, bson.D{{Key: "pipeline", Value: pipe(stages...)}}))
+	}
+	lookup := func(db string) bson.D {
+		return bson.D{{Key: "$lookup", Value: bson.D{{Key: "from", Value: bson.D{{Key: "db", Value: db}, {Key: "coll", Value: "c"}}}, {Key: "localField", Value: "a"}, {Key: "foreignField", Value: "b"}, {Key: "as", Value: "x"}}}}
+	}
+	merge := func(db string) bson.D {
+		return bson.D{{Key: "$merge", Value: bson.D{{Key: "into", Value: bson.D{{Key: "db", Value: db}, {Key: "coll", Value: "c"}}}}}}
+	}
+	assert.Equal(t, "", check("app-0007", nil, lookup("app_0007_reports")), "$lookup into an assigned database")
+	assert.Equal(t, "", check("app-0007", user, lookup("app_0007_archive")), "$lookup into a database in the user's entry")
+	assert.Equal(t, "", check("app-0007", nil, merge("app_0007_reports")), "$merge into an owned database")
+	assert.Equal(t, "", check("app-0007", nil, bson.D{{Key: "$unionWith", Value: bson.D{{Key: "db", Value: "app_0007_reports"}, {Key: "coll", Value: "c"}}}}))
+	assert.NotEqual(t, "", check("app-0007", nil, lookup("app_0008")), "a database of another app is still refused")
+	assert.NotEqual(t, "", check("app-0007", nil, merge("app_0007_archive")), "an archive database not in the entry is refused")
+	assert.NotEqual(t, "", check("app-0007", nil, lookup("admin")), "admin is never owned")
+	assert.NotEqual(t, "", check("app-0007", nil, lookup("local")))
+	// nested in a facet and a sub-pipeline: the same rule
+	nested := bson.D{{Key: "$facet", Value: bson.D{{Key: "a", Value: pipe(merge("app_0007_reports"))}, {Key: "b", Value: pipe(merge("app_0008"))}}}}
+	assert.NotEqual(t, "", check("app-0007", nil, nested), "one branch writes to a database of another app")
+	// mapReduce writes to an owned database
+	mr := func(db string) bsoncore.Document {
+		return doc(t, bson.D{{Key: "mapReduce", Value: "c"}, {Key: "out", Value: bson.D{{Key: "replace", Value: "x"}, {Key: "db", Value: db}}}})
+	}
+	assert.Equal(t, "", p.Check("app-0007", nil, "mapReduce", "app_0007", mr("app_0007_reports")))
+	assert.NotEqual(t, "", p.Check("app-0007", nil, "mapReduce", "app_0007", mr("app_0008")))
+}
+
+func TestPolicyUnknownStageNamingADatabase(t *testing.T) {
+	p := &Policy{DBPattern: regexp.MustCompile(`^app_(\d+)$`), DBTemplate: "app-$1"}
+	check := func(stage bson.D) string {
+		return p.Check("app-0007", nil, "aggregate", "app_0007", doc(t, bson.D{{Key: "pipeline", Value: pipe(stage)}}))
+	}
+	// a stage of a newer server that names a database is refused like the known ones
+	assert.NotEqual(t, "", check(bson.D{{Key: "$futureStage", Value: bson.D{{Key: "db", Value: "app_0008"}, {Key: "coll", Value: "c"}}}}))
+	assert.Equal(t, "", check(bson.D{{Key: "$futureStage", Value: bson.D{{Key: "db", Value: "app_0007"}}}}))
+	// a field called db in the filter or expressions of an ordinary stage is data
+	assert.Equal(t, "", check(bson.D{{Key: "$match", Value: bson.D{{Key: "db", Value: "production"}}}}))
+	assert.Equal(t, "", check(bson.D{{Key: "$group", Value: bson.D{{Key: "_id", Value: "$db"}, {Key: "db", Value: bson.D{{Key: "$first", Value: "$db"}}}}}}))
+}
+
+func TestCachedOwnershipIsDroppedWhenTheDatabaseMapChanges(t *testing.T) {
+	p := &Policy{}
+	p.SetDatabaseMap(map[string]string{"reports": "app-0007"})
+	cmd := doc(t, bson.D{})
+	var last OwnedCache
+	assert.Equal(t, "", p.CheckCached("app-0007", nil, "find", "reports", cmd, &last))
+	assert.Equal(t, "", p.CheckCached("app-0007", nil, "find", "reports", cmd, &last), "answered from the cache")
+	p.SetDatabaseMap(map[string]string{"reports": "app-0008"}) // the database was reassigned
+	assert.NotEqual(t, "", p.CheckCached("app-0007", nil, "find", "reports", cmd, &last), "the cached yes does not outlive the change")
 }

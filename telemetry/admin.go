@@ -4,6 +4,7 @@
 package telemetry
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
@@ -217,7 +218,7 @@ func (r *Recorder) Status() map[string]any {
 	return out
 }
 
-// AdminHandler serves /healthz, /metrics, /status and /telemetry/stream. If token is not empty, everything except
+// AdminHandler serves /healthz, /metrics, /status, /telemetry/stream and POST /reload. If token is not empty, everything except
 // /healthz needs "Authorization: Bearer <token>". healthy may be nil.
 func (r *Recorder) AdminHandler(token string, healthy func() bool) http.Handler {
 	mux := http.NewServeMux()
@@ -247,6 +248,29 @@ func (r *Recorder) AdminHandler(token string, healthy func() bool) http.Handler 
 	mux.HandleFunc("/status", auth(func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(r.Status())
+	}))
+	mux.HandleFunc("/reload", auth(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost {
+			w.Header().Set("Allow", http.MethodPost)
+			http.Error(w, "use POST", http.StatusMethodNotAllowed)
+			return
+		}
+		if r.reload == nil {
+			http.NotFound(w, req)
+			return
+		}
+		ctx, cancel := context.WithTimeout(req.Context(), 30*time.Second)
+		defer cancel()
+		res, err := r.reload(ctx)
+		w.Header().Set("Content-Type", "application/json")
+		status := http.StatusOK
+		out := map[string]any{"reloaded": res}
+		if err != nil {
+			status = http.StatusInternalServerError
+			out["error"] = err.Error()
+		}
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(out)
 	}))
 	mux.HandleFunc("/telemetry/stream", auth(func(w http.ResponseWriter, req *http.Request) {
 		fl, ok := w.(http.Flusher)

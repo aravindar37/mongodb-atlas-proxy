@@ -35,6 +35,7 @@ type securityFlags struct {
 
 	tlsCert, tlsKey, tlsClientCA string
 	usersFile                    string
+	usersFromMetadata            bool
 	mtls                         bool
 	enforceDB                    bool
 	authFailDelay                time.Duration
@@ -53,6 +54,7 @@ func (f *securityFlags) register() {
 	flag.StringVar(&f.tlsKey, "tls-key", "", "PEM private key of -tls-cert")
 	flag.StringVar(&f.tlsClientCA, "tls-client-ca", "", "PEM file of the CA that signs client certificates: clients must present one")
 	flag.StringVar(&f.usersFile, "auth-users", "", "Users file: clients must log in with SCRAM-SHA-256 as an app (see the hash-password command)")
+	flag.BoolVar(&f.usersFromMetadata, "auth-metadata-users", false, "Clients must log in with SCRAM-SHA-256 as an app; the users come from the metadata store (-metadata-uri) instead of a users file")
 	flag.BoolVar(&f.mtls, "auth-mtls", false, "Identify an app by the common name of its client certificate (needs -tls-client-ca)")
 	flag.BoolVar(&f.enforceDB, "enforce-db", false, "Let an authenticated app use only its own databases (-app-db-pattern, or the user's databases)")
 	flag.DurationVar(&f.authFailDelay, "auth-fail-delay", proxy.DefaultAuthFailDelay, "Delay before the reply to a failed login")
@@ -106,10 +108,16 @@ func (f *securityFlags) build(dbPattern *regexp.Regexp, dbTemplate string) (*pro
 			sec.TLS.ClientAuth = tls.RequireAndVerifyClientCert
 		}
 	}
+	if f.usersFile != "" && f.usersFromMetadata {
+		return nil, errors.New("-auth-users and -auth-metadata-users are alternatives: the users come from a file or from the metadata store")
+	}
 	if f.usersFile != "" {
 		if sec.Users, err = auth.LoadStore(f.usersFile); err != nil {
 			return nil, fmt.Errorf("users file: %w", err)
 		}
+	}
+	if f.usersFromMetadata {
+		sec.Users = auth.NewStore() // empty until the metadata store has been read, which happens before any listener starts
 	}
 	if err := sec.Validate(); err != nil {
 		return nil, err

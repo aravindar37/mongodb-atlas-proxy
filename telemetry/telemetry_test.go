@@ -5,7 +5,9 @@ package telemetry
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -579,4 +581,44 @@ func TestThrottleCountersAreExported(t *testing.T) {
 		assert.Equal(t, map[string]int64{"rejected": 2, "delayed": 2, "would_reject": 1}, rec.Throttle)
 		assert.InDelta(t, 50.0, rec.ThrottleMs, 0.001)
 	}
+}
+
+func TestReloadRouteOfTheAdminListener(t *testing.T) {
+	r := New(zap.NewNop(), Options{Enabled: true, Level: LevelCounts, Window: time.Hour})
+	h := r.AdminHandler("secret", nil)
+	do := func(method, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/reload", nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+
+	// no reload function: the route does not exist (a proxy without a source of configuration)
+	assert.Equal(t, http.StatusNotFound, do(http.MethodPost, "secret").Code)
+
+	calls := 0
+	var fail error
+	r.SetReload(func(context.Context) (map[string]string, error) {
+		calls++
+		return map[string]string{"dynamic": "reloaded"}, fail
+	})
+	assert.Equal(t, http.StatusUnauthorized, do(http.MethodPost, "").Code, "the token is needed")
+	assert.Equal(t, http.StatusUnauthorized, do(http.MethodPost, "wrong").Code)
+	assert.Equal(t, http.StatusMethodNotAllowed, do(http.MethodGet, "secret").Code, "a reload changes state: POST only")
+	assert.Equal(t, 0, calls, "nothing was reloaded by the refused requests")
+
+	w := do(http.MethodPost, "secret")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, 1, calls)
+	var body map[string]any
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.Equal(t, map[string]any{"dynamic": "reloaded"}, body["reloaded"])
+
+	fail = errors.New("not reloaded: users")
+	w = do(http.MethodPost, "secret")
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.Contains(t, w.Body.String(), "not reloaded: users")
 }

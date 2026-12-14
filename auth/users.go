@@ -112,6 +112,45 @@ type Store struct {
 	secret []byte // for the stand-in credentials of unknown users
 }
 
+// NewStore returns a store without a file, empty until Replace gives it users: for users that come from the metadata
+// store. Nobody can log in before that.
+func NewStore() *Store {
+	s := &Store{secret: make([]byte, 32), users: map[string]*User{}}
+	if _, err := rand.Read(s.secret); err != nil {
+		panic(err) // the system's random source failed: nothing safe can be done
+	}
+	return s
+}
+
+// Replace swaps all users for the entries, after checking every one of them: one bad entry rejects the whole set and the
+// users stay as they were.
+func (s *Store) Replace(entries map[string]UserEntry) error {
+	users := make(map[string]*User, len(entries))
+	for name, e := range entries {
+		u, err := e.user(name)
+		if err != nil {
+			return err
+		}
+		users[name] = u
+	}
+	s.mu.Lock()
+	s.users = users
+	s.mu.Unlock()
+	return nil
+}
+
+// HasFile reports whether the users come from a file (as opposed to Replace).
+func (s *Store) HasFile() bool { return s.path != "" }
+
+// ReloadNow reads the users file again at once, whether or not its modification time changed. It does nothing for a
+// store that has no file.
+func (s *Store) ReloadNow() error {
+	if s.path == "" {
+		return nil
+	}
+	return s.reload()
+}
+
 // LoadStore reads the users file. It fails if the file cannot be read or any entry is invalid.
 func LoadStore(path string) (*Store, error) {
 	s := &Store{path: path, secret: make([]byte, 32)}
@@ -154,6 +193,9 @@ func (s *Store) reload() error {
 // Watch checks the file every interval and reloads it when its modification time changed. A file that no longer parses is
 // reported and the previous users stay in force. It returns when stop is closed.
 func (s *Store) Watch(stop <-chan struct{}, interval time.Duration, log *zap.Logger) {
+	if s.path == "" {
+		return // no file: the users are set with Replace
+	}
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {

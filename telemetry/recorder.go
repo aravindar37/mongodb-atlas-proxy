@@ -9,6 +9,7 @@
 package telemetry
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -110,8 +111,9 @@ type Recorder struct {
 	maxApps int
 	perCl   map[string]int // apps per cluster, for maxApps
 
-	rejected [len(rejectReasons)]atomic.Int64 // by rejectReasons
-	extras   map[string]func() interface{}    // more parts of /status, for example the limiter
+	rejected [len(rejectReasons)]atomic.Int64                 // by rejectReasons
+	extras   map[string]func() interface{}                    // more parts of /status, for example the limiter
+	reload   func(context.Context) (map[string]string, error) // POST /reload
 
 	sinks  []Sink
 	hub    *Hub
@@ -194,6 +196,10 @@ func (r *Recorder) App(cluster, name string) *App {
 	}
 	return a
 }
+
+// SetReload sets what POST /reload does on the admin listener: f reads the configuration sources again and returns what
+// happened to each and an error if any failed. Without it the route answers 404. Call before the admin listener starts.
+func (r *Recorder) SetReload(f func(context.Context) (map[string]string, error)) { r.reload = f }
 
 // SetStatusExtra adds a part to /status that f computes when it is asked for. Call before the admin listener starts.
 func (r *Recorder) SetStatusExtra(name string, f func() interface{}) {

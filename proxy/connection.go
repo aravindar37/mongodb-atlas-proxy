@@ -80,7 +80,7 @@ type connection struct {
 	user       *auth.User
 	sasl       *auth.Session
 	authFailed int
-	ownedDB    string // the last database the identity was allowed to use
+	ownedDB    auth.OwnedCache // the last database the identity was allowed to use
 }
 
 func handleConnection(log *zap.Logger, sd *statsd.Client, address string, conn net.Conn, mongoLookup MongoLookup, dynamic *Dynamic, kill chan interface{}, tel *Telemetry, cluster string, sec *Security, thr *throttle.Manager) {

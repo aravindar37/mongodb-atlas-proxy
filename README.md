@@ -292,10 +292,12 @@ Until a connection has an identity it is counted as `_unknown` in telemetry, and
 
 An authenticated app can by default still use every database. With `-enforce-db` it can use only:
 
-* the databases it owns: those that `-app-db-pattern` maps to its name (`-app-db-pattern '^app_([0-9]+)$' -app-db-template 'app-$1'` makes `app_0007` belong to `app-0007`), and those listed for its user (`hash-password -databases`);
+* the databases it owns: those assigned to it in the `databases` map of the [dynamic configuration or the metadata store](#dynamic-configuration), those listed for its user (`hash-password -databases`), and those that `-app-db-pattern` maps to its name (`-app-db-pattern '^app_([0-9]+)$' -app-db-template 'app-$1'` makes `app_0007` belong to `app-0007`). An entry in the `databases` map settles the question for its database: only the named app owns it, whatever the pattern says;
 * on the `admin` database, only what drivers need: `hello`, `isMaster`, `ping`, `endSessions`, `commitTransaction`, `abortTransaction`, `buildInfo` and the login commands.
 
-Always refused, on every database: `listDatabases` and the user and role commands (`createUser`, `usersInfo`, `grantRolesToUser` and so on). An `aggregate` is refused when a `$out`, `$merge`, `$lookup`, `$graphLookup` or `$unionWith` stage, also inside `$lookup`, `$unionWith` or `$facet` sub-pipelines, names another database; so is a `mapReduce` that writes to another database. Stages that the proxy does not know are not checked. A refused request gets error 13 and is counted under `db_denied`.
+Always refused, on every database: `listDatabases` and the user and role commands (`createUser`, `usersInfo`, `grantRolesToUser` and so on). An `aggregate` is refused when a `$out`, `$merge`, `$lookup`, `$graphLookup` or `$unionWith` stage, also inside `$lookup`, `$unionWith` or `$facet` sub-pipelines, names a database that the app does not own; so is a `mapReduce` that writes to one. `admin`, `local` and `config` are never owned. A stage that the proxy does not know (added by a newer server) is refused when its argument has a `db` field naming a database the app does not own; the stages that work on the documents of the pipeline (`$match`, `$group`, `$project` and the like) are not looked at, because a field called `db` is data there. A refused request gets error 13 and is counted under `db_denied`.
+
+**An app with several databases.** Give the app its databases in the `databases` map (`{"app_0007_reports": "app-0007", "shared_ref": "app-0007"}`), or in its user's entry. An app that logs in with a client certificate has no user entry, so the map is the way to give it more than the one database of the pattern. The app can then use them all, also in one aggregation (`$lookup`, `$merge`, `$unionWith` and so on between its own databases). Changing the map takes effect at once for connections that are already open. `listDatabases` is refused for every app: an app that needs its databases knows their names, and the proxy forwards the original bytes of a request and does not filter replies.
 
 `-enforce-db` needs `-auth-users` or `-auth-mtls`. Without `-app-db-pattern`, an app can use only the databases listed for its user.
 
@@ -411,7 +413,7 @@ The codes are those a MongoDB server or mongos sends in the same situation, beca
 
 Inside a transaction a retryable failure carries `TransientTransactionError` instead (the app retries the transaction), and a `commitTransaction` that may have reached Atlas carries `UnknownTransactionCommitResult`. No failure carries `SystemOverloadedError`: that is the label of a throttling refusal ([Throttling](#throttling)), and it is kept for that. The messages are fixed and generic; the cause (host names, addresses) goes to the log and not to the app.
 
-**The timeout.** Choosing a server and then waiting for a pooled connection share one deadline, `serverSelectionTimeoutMS` of the Atlas URI, which is **30 seconds** when the URI does not set it (the default of every MongoDB driver; the proxy sets it explicitly). Before, only the choice of a server was bounded and a request could wait for a connection without limit. When the pool is saturated, set a shorter one in the URI (for example `serverSelectionTimeoutMS=5000`, the limit an app's own driver or HTTP layer usually has) so that requests that nobody waits for any more stop queueing. The pool size is `maxPoolSize` of the same URI (default 100).
+**The timeout.** Choosing a server and then waiting for a pooled connection share one deadline, `serverSelectionTimeoutMS` of the Atlas URI, which is **30 seconds** when the URI does not set it (the default of every MongoDB driver; the proxy sets it explicitly). Before, only the choice of a server was bounded and a request could wait for a connection without limit. When the pool is saturated, set a shorter one in the URI (for example `serverSelectionTimeoutMS=5000`, the limit an app's own driver or HTTP layer usually has) so that requests that nobody waits for any more stop queueing. The pool size is `maxPoolSize` of the same URI (default 100). **Set `maxPoolSize=200` for a proxy that carries many apps**: at 800 requests per second a pool of 100 queued requests (median latency 118 to 280 ms, mostly the wait for a connection), and 200 removed the queue (median 15 ms) at no visible cost to Atlas or the proxy; each proxy instance then opens up to 200 connections per server it uses, so check the connection limit of the Atlas tier against instances times 200 times the servers read from.
 
 A read with a read preference that no server matches, and an invalid read preference, are answered the same way (`FailedToSatisfyReadPreference`, `BadValue`; see [Reading from secondaries](#reading-from-secondaries)). In the per-app telemetry these requests are counted as errors with their code, and the target `local` for the first two rows.
 
@@ -499,7 +501,7 @@ Example record (NDJSON, one line per app per window; the per-class latency secti
 Example:
 ```
 mongodb-atlas-proxy -telemetry -telemetry-ndjson /var/log/mongodb-atlas-proxy/telemetry.ndjson -admin 127.0.0.1:9100 \
-  "127.0.0.1:27016=mongodb+srv://user:pass@cluster.mongodb.net/?label=cluster0&maxpoolsize=100"
+  "127.0.0.1:27016=mongodb+srv://user:pass@cluster.mongodb.net/?label=cluster0&maxPoolSize=200"
 ```
 
 ## Dynamic configuration
@@ -524,6 +526,46 @@ Passing a file or URL as `-dynamic` allows some configuration to change while th
 This disables writes to the proxy served from address `:12345`, and redirects any traffic sent to `/var/tmp/cluster1.sock` to the proxy on `/var/tmp/cluster2.sock`, which is useful for minimal-downtime migrations between clusters. A cluster can also carry `"ReadPreference": "honor"` or `"primary"`, which overrides `-honor-read-preference` for it (see [Reading from secondaries](#reading-from-secondaries)).
 
 The source of `-dynamic` is a file (a path or `file://`) or an `http://` or `https://` URL, read at most 8 MiB, every `-dynamic-poll-interval` (default 10 seconds; 1 second to 24 hours). Other sources that earlier versions accepted through go-getter (S3, GCS, git, archives) are refused; copy the file to the host or serve it over HTTPS. A password in the URL is sent as basic authentication and is not logged.
+
+The file can also carry `"throttle"` (see [Throttling](#throttling)) and `"databases"`, a map from database name to app name for [`-enforce-db`](#keeping-an-app-to-its-own-databases--enforce-db). A part that is absent keeps what is in force; `"databases": {}` removes the assignments.
+
+### Reading the configuration again at once
+
+The dynamic file, the users file and the metadata store are read on a timer. To read them now, send `SIGHUP` to the process or `POST /reload` to the admin listener (with the bearer token):
+
+```
+curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" http://10.0.19.11:9100/reload
+{"reloaded":{"dynamic":"reloaded","metadata":"reloaded","users":"reloaded, 500 users"}}
+```
+
+Each source answers for itself. A source that fails (a file that does not parse, a store that cannot be read) keeps its previous settings; the reply is then status 500 with `error` naming the sources, and the others are still reloaded. A users file is read again even if its modification time did not change. `GET` is refused with 405, since a reload changes state.
+
+### Settings and users in a metadata store
+
+Instead of a file on every host, the settings and the users can live in a MongoDB database that all proxies read:
+
+```
+mongodb-atlas-proxy -metadata-uri '${METADATA_URI}' -proxy-id proxy-1 -metadata-cache /var/lib/mongodb-atlas-proxy/metadata-cache.json \
+  -auth-metadata-users -enforce-db ...
+```
+
+| Flag | |
+|---|---|
+| `-metadata-uri` | URI of the metadata cluster. `${NAME}` is read from the environment, so the password is not on the command line. Replaces `-dynamic`: use one of them |
+| `-proxy-id` | This proxy's name; required. Its settings document is the one with this `_id`. `default` is not allowed |
+| `-metadata-db` | Database (`proxy_meta`) |
+| `-metadata-poll-interval` | How often the store is read again (5 minutes; 1 second to 24 hours); `POST /reload` and `SIGHUP` read it at once |
+| `-metadata-cache` | File for the last good set (mode 0600, written when the set changes). A proxy that starts while the store cannot be read starts with it; without a cache that is a start-up error |
+| `-auth-metadata-users` | The users that log in come from the store, not from `-auth-users` (the two are alternatives) |
+
+The database has two collections:
+
+* `settings`: the document `default` and one document per proxy id. A document has the shape of the dynamic file (`throttle`, `Telemetry`, `Clusters`, `databases`) plus optional `version`, `updatedAt` and `comment`. The proxy's settings are the `default` document with every top-level key that its own document has replaced by the proxy's value, so a proxy differs from the others only in the keys its own document names.
+* `users`: one document per app, `_id` the app name, with the SCRAM-SHA-256 keys that `hash-password` prints (`iterations`, `salt`, `storedKey`, `serverKey`) and optionally `databases` and `disabled: true`. A disabled user cannot log in at the next read.
+
+The store is read as a whole and applied as a whole: an unknown setting name, an invalid throttle setup, an invalid user or a document without a string `_id` rejects the entire set, the previous set stays in force, and the error is in the log, in `/status` under `metadata` (`last_error`, `versions`, `users`, `from_cache`, `applied`, `failures`) and in the reply of `/reload`. An unchanged set is not applied again. A revoked or disabled user loses access at the next read, up to one poll interval later (connections that are already logged in keep their identity until they close). Use TLS to the metadata cluster and a user that can only read the two collections: the documents hold password verifiers and the throttle limits. The metadata store must not be reached through the proxy itself.
+
+`tools/metaseed` fills a store: `META_URI=... META_USER_PASSWORD=... metaseed -proxies proxy-1,proxy-2 -apps 500`.
 
 ## StatsD
 

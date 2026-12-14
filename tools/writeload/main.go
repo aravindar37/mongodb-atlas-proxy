@@ -112,7 +112,7 @@ func diff(a, b [histBuckets + 1]uint64) (d [histBuckets + 1]uint64, n uint64) {
 
 type stats struct {
 	attempted, ok, errs, dropped atomic.Uint64
-	inserts, updates             atomic.Uint64
+	inserts, updates, reads      atomic.Uint64
 	svc, lag                     hist // service time (send to reply) and queue lag (scheduled to sent)
 	errMu                        sync.Mutex
 	errKinds                     map[string]uint64
@@ -170,6 +170,7 @@ func main() {
 		ramp        = flag.Duration("ramp", 15*time.Second, "time to rise from 20% to 100% of the target before the measured time")
 		workers     = flag.Int("workers", 400, "concurrent workers (and size of the client's connection pool)")
 		updateShare = flag.Float64("update-share", 0.15, "share of the operations that are updateOne by _id (the rest are insertOne)")
+		readShare   = flag.Float64("read-share", 0, "share of all operations that are findOne by _id of a document this worker wrote (put readPreference=... in the URI to read from secondaries; a document not yet replicated counts as a success)")
 		docBytes    = flag.Int("doc-bytes", 300, "approximate size of an inserted document")
 		opTimeout   = flag.Duration("op-timeout", 5*time.Second, "timeout of one operation")
 		out         = flag.String("out", "writeload-out", "directory for the result files")
@@ -232,7 +233,13 @@ func main() {
 				inflight.Add(1)
 				octx, cancel := context.WithTimeout(context.Background(), *opTimeout)
 				var err error
-				if r.Float64() < *updateShare && !last.IsZero() {
+				if *readShare > 0 && !last.IsZero() && r.Float64() < *readShare {
+					err = coll.FindOne(octx, bson.D{{Key: "_id", Value: last}}).Err()
+					if errors.Is(err, mongo.ErrNoDocuments) {
+						err = nil
+					}
+					st.reads.Add(1)
+				} else if r.Float64() < *updateShare && !last.IsZero() {
 					_, err = coll.UpdateOne(octx, bson.D{{Key: "_id", Value: last}}, bson.D{{Key: "$inc", Value: bson.D{{Key: "n", Value: 1}}}, {Key: "$set", Value: bson.D{{Key: "upd", Value: start}}}})
 					st.updates.Add(1)
 				} else {
@@ -408,7 +415,7 @@ loop:
 		"error_rate": safeDiv(float64(errS), float64(attS)), "dropped_share": safeDiv(float64(dropS), float64(attS+dropS)),
 		"svc_ms":        map[string]float64{"p50": quantile(ds, ns, 0.5), "p95": quantile(ds, ns, 0.95), "p99": quantile(ds, ns, 0.99), "p999": quantile(ds, ns, 0.999), "max": float64(st.svc.max.Load()) / 1e6},
 		"lag_ms":        map[string]float64{"p99": quantile(dl, nl, 0.99), "max": float64(st.lag.max.Load()) / 1e6},
-		"inserts_total": st.inserts.Load(), "updates_total": st.updates.Load(), "error_kinds": kindsOut,
+		"inserts_total": st.inserts.Load(), "updates_total": st.updates.Load(), "reads_total": st.reads.Load(), "error_kinds": kindsOut,
 		"started": t0.UTC().Format(time.RFC3339), "ended": end.UTC().Format(time.RFC3339),
 	}
 	b, _ := json.MarshalIndent(sum, "", " ")

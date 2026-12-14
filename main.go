@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/signal"
@@ -67,8 +68,28 @@ func run(config *config.Config) {
 		}
 	}
 	shutdownOnSignal(log, shutdown, kill)
+	reloadOnSignal(log, config.Reload)
 
 	log.Info("Running")
+}
+
+// reloadOnSignal reads the configuration sources again (the dynamic file or URL, the users file, the metadata store) every
+// time the process gets SIGHUP.
+func reloadOnSignal(log *zap.Logger, reload func(context.Context) (map[string]string, error)) {
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, syscall.SIGHUP)
+	go func() {
+		for range c {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			res, err := reload(ctx)
+			cancel()
+			if err != nil {
+				log.Error("Reload on SIGHUP", zap.Any("sources", res), zap.Error(err))
+			} else {
+				log.Info("Reload on SIGHUP", zap.Any("sources", res))
+			}
+		}
+	}()
 }
 
 func shutdownOnSignal(log *zap.Logger, shutdownFunc func(), killFunc func()) {

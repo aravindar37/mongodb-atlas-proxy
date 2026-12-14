@@ -6,7 +6,12 @@ import (
 	"github.com/DataDog/datadog-go/statsd"
 )
 
+// StatsdWithTags returns a client that adds tags to everything it sends. A nil client (started with -statsd off) stays
+// nil: its methods are no-ops.
 func StatsdWithTags(client *statsd.Client, tags []string) (*statsd.Client, error) {
+	if client == nil {
+		return nil, nil
+	}
 	tags = append(client.Tags, tags...)
 	return statsd.CloneWithExtraOptions(client, statsd.WithTags(tags))
 }
