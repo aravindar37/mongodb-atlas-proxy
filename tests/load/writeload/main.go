@@ -6,7 +6,7 @@
 // operation, on a schedule whether or not the previous request has finished (open loop), so a slow target shows up as
 // latency, errors and dropped operations and not as a lower offered rate.
 //
-//	writeload -uri 'mongodb://10.0.19.11:27016/' -app writer-c1 -tps 1500 -duration 2m -out results/c1
+//	writeload -uri 'mongodb://proxy-host:27016/' -app writer-c1 -tps 1500 -duration 2m -out results/c1
 //
 // It stops by itself (exit code 3) when the error rate or the shortfall against the target stays over a limit, so that a
 // test does not keep pushing a target that has failed. Exit codes: 0 done, 1 setup error, 3 stopped by the guard,

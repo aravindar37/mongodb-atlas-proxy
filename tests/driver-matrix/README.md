@@ -50,7 +50,7 @@ the containers, so nothing is left on the machine after `down.sh`. The certifica
 
 ## Limits of this test
 
-* The proxy runs in Docker on a laptop in front of a local replica set; this tests behavior (wire protocol, handshake, errors,
+* The proxy runs in Docker in front of a replica set that `up.sh` starts; this tests behavior (wire protocol, handshake, errors,
   sessions), not performance or Atlas-specific features (SRV records, `mongodb+srv`, Atlas TLS, Atlas-only commands).
 * Only the languages with a probe here are tested. C#/.NET, PHP, Rust, C++, Swift, Scala, Kotlin (which uses the Java driver) and the
   ODMs and frameworks on top of the drivers (Mongoose, Spring Data, Motor, Prisma and so on) are not. An ODM uses the driver in its

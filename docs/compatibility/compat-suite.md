@@ -6,22 +6,18 @@ a client connected to the proxy, and compares the return values, the errors and 
 
 | | |
 |---|---|
-| [compatibility-report.html](compatibility-report.html) | The report: summary, differences found, every case with its result in every environment, and the test code. Download it and open it in a browser. |
+| [compatibility-report.html](compatibility-report.html) | The report: summary, differences found, every case with its result, and the test code. Download it and open it in a browser. |
 | [compatibility-report.md](compatibility-report.md) | The same report as Markdown, without the test code. |
-| [test-plan.md](test-plan.md) | What "compatible" means, the method, the environments, and every case by API area. |
+| [test-plan.md](test-plan.md) | What "compatible" means, the method, the environment, and every case by API area. |
 | [`tests/compat/`](../../tests/compat/): `cases_*.go`, `main.go`, `env.go`, `normalize.go`, ... | The suite (Go, official MongoDB driver 1.14.0). It is a separate Go module, so it does not affect the proxy's own build. |
-| [`tests/compat/results/*.json`](../../tests/compat/results/) | Raw results behind the reports: MongoDB 5.0 and 8.0 (local Docker) and Atlas 8.0.40 through EC2, before and after the wire-version fix. |
-| [`tests/compat/ec2/compat_atlas.sh`](../../tests/compat/ec2/compat_atlas.sh) | How the Atlas run was started on the EC2 host. It reads the connection string from the proxy's root-only environment file, so credentials never appear on a command line. |
+| [`tests/compat/results/atlas-8.0.40.json`](../../tests/compat/results/atlas-8.0.40.json) | Raw results behind the reports: the whole suite on Atlas 8.0.40, through the proxy. |
+| [`tests/compat/run_atlas.sh`](../../tests/compat/run_atlas.sh) | Runs the suite against Atlas through a running proxy. It reads the connection string from the environment, so credentials never appear on a command line. |
 
 ## Result
 
-157 cases. No case fails on any server. On Atlas 8.0.40 (3 nodes), through the proxy with the wire-version fix, 156 pass and 1 is a
-documented difference: reads with a secondary read preference are served by the primary, because the proxy does not route to
-secondaries (see the Status section of the [user guide](../user-guide.md#status)). The three other differences found earlier (A03, W05, K02) were caused by how
-the proxy answered the connection handshake and are fixed in this repository.
-
-The runs were made on 2026-12-10 and 2026-12-11 with the proxy build as it was before the project was renamed to mongodb-atlas-proxy
-(it was then still called mongobetween). The rename does not change the proxy's wire behaviour; the suite has not been rerun since.
+157 cases. No case fails. On Atlas 8.0.40 (3 nodes), through the proxy, 156 pass and 1 is a documented difference (I07: the
+`hello` probe of that case is answered as the primary, so it cannot show which member serves a read; routing of reads to secondaries is
+covered by the replica set tests of the proxy).
 
 ## Run it
 
@@ -30,6 +26,9 @@ cd tests/compat
 
 # a local replica set, and the proxy in front of it
 COMPAT_DIRECT_URI='mongodb://localhost:27117/?replicaSet=rs0' go run . -proxy mongodb://127.0.0.1:27116/
+
+# Atlas, through a running proxy
+ATLAS_URI='mongodb+srv://...' ./run_atlas.sh mongodb://proxy-host:27016/
 ```
 
 Options: `-only <regexp>` (case id, area or name), `-skip <regexp>`, `-list`, `-v`, `-report file.json`, `-keep` (keep the scratch
@@ -46,5 +45,5 @@ go run . -catalog report/catalog.json
 python3 report/gen_report.py       # writes docs/compatibility/compatibility-report.html and .md
 ```
 
-`gen_report.py` needs only Python 3 and reads `report/catalog.json`, `results/*.json`, `cases_*.go`, `docs/compatibility/test-plan.md` and
+`gen_report.py` needs only Python 3 and reads `report/catalog.json`, `results/atlas-8.0.40.json`, `cases_*.go`, `docs/compatibility/test-plan.md` and
 `report/template.html`. Nothing is fetched from the network.

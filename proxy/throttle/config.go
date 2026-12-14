@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// The error that an app gets when it is refused: the overload error that Atlas itself returns (decision D4), so that an
+// The error that an app gets when it is refused: the overload error that Atlas itself returns, so that an
 // app handles both in one place and drivers that retry on it back off in the same way.
 const (
 	DefaultRejectCode     int32 = 463

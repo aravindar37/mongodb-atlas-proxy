@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""featurecost: what each feature of the proxy costs, measured on the proxy's own host (task B9).
+"""featurecost: what each feature of the proxy costs, measured on the proxy's own host.
 
 It runs the same open-loop load (tests/load/writeload: inserts, updates and reads by _id) through ONE proxy instance, once per
 configuration, and records for each run what the client saw (rate, errors, latency percentiles) and what the proxy host
@@ -12,10 +12,11 @@ touched. Nothing is installed besides files in /tmp and a unit that is stopped a
 
 Needs: ssh access to a proxy host and a load host through an ssh config file (aliases given with --proxy and --sim), the
 proxy binary on the proxy host, the writeload binary on the load host (GOOS=linux go build ./tests/load/writeload), openssl on
-the proxy host (for the TLS runs), and the proxy host's /etc/mongodb-atlas-proxy/env with ATLAS_URI (or the variable of --atlas-var; it is read there and
-passed to the load host through a mode-0600 file; it is never printed).
+the proxy host (for the TLS runs), and an environment file on the proxy host (--env-file) that defines ATLAS_URI (or the variable of
+--atlas-var; it is read there and passed to the load host through a mode-0600 file; it is never printed).
 
-  featurecost.py --ssh-config ssh_config --proxy proxy2 --proxy-ip 10.0.17.165 --sim sim --out results/featurecost
+  featurecost.py --ssh-config ssh_config --proxy PROXY_ALIAS --proxy-ip PROXY_ADDRESS --sim LOAD_ALIAS \\
+      --proxy-bin /path/to/mongodb-atlas-proxy --env-file /path/to/env --out results/featurecost
 """
 import argparse
 import json
@@ -27,7 +28,6 @@ import time
 
 PORT = 28016
 UNIT = "fc-run"
-BIN = "/opt/mongodb-atlas-proxy/mongodb-atlas-proxy"
 PASSWORD = "fc-password-1"
 
 
@@ -60,7 +60,7 @@ def configs(args):
         ("logins", users, uri("&authMechanism=SCRAM-SHA-256&authSource=admin").replace("mongodb://", "mongodb://fc-app:%s@" % PASSWORD), "SCRAM-SHA-256 login (paid per connection)"),
         ("logins+enforce-db", users + ["-enforce-db", "-app-db-pattern", "^unused$"], uri("&authMechanism=SCRAM-SHA-256&authSource=admin").replace("mongodb://", "mongodb://fc-app:%s@" % PASSWORD), "plus the database rules on every request"),
         ("tls", tls, uri("&tls=true&tlsInsecure=true"), "TLS on the listener"),
-        ("tls+client-certificate", tls + ["-tls-client-ca", "/var/lib/fc-run/certs/ca.pem", "-auth-mtls"], uri("&tls=true&tlsCAFile=/home/ec2-user/fc-certs/ca.pem&tlsCertificateKeyFile=/home/ec2-user/fc-certs/client.pem&tlsAllowInvalidHostnames=true"), "TLS and the app named by its certificate"),
+        ("tls+client-certificate", tls + ["-tls-client-ca", "/var/lib/fc-run/certs/ca.pem", "-auth-mtls"], uri("&tls=true&tlsCAFile=%s/fc-certs/ca.pem&tlsCertificateKeyFile=%s/fc-certs/client.pem&tlsAllowInvalidHostnames=true" % (args.sim_home, args.sim_home)), "TLS and the app named by its certificate"),
         ("secondary-reads-routed", [], uri("&readPreference=secondaryPreferred"), "reads that ask for a secondary go to one"),
         ("secondary-reads-forced-primary", ["-honor-read-preference=false"], uri("&readPreference=secondaryPreferred"), "the same reads, all sent to the primary"),
         ("baseline-again", [], uri(), "the baseline repeated: the noise between identical runs"),
@@ -70,7 +70,7 @@ def configs(args):
 def prepare(args):
     """certificates, users file, and the Atlas URI on the load host"""
     d = "/var/lib/fc-run"
-    sh(args, args.proxy, "sudo mkdir -p %s/certs && sudo chown -R mongodb-atlas-proxy:mongodb-atlas-proxy %s" % (d, d))
+    sh(args, args.proxy, "sudo mkdir -p %s/certs && sudo chown -R %s:%s %s" % (d, args.service_user, args.service_user, d))
     script = r"""
 set -e
 cd /var/lib/fc-run/certs
@@ -85,15 +85,15 @@ if [ ! -f ca.pem ]; then
   chmod 644 *.pem *.key *.crt
 fi
 printf '%(pw)s\n' | %(bin)s hash-password -user fc-app -databases fcost -file /var/lib/fc-run/users.json
-chown mongodb-atlas-proxy:mongodb-atlas-proxy /var/lib/fc-run/users.json
-""" % {"ip": args.proxy_ip, "pw": PASSWORD, "bin": BIN}
+chown %(user)s:%(user)s /var/lib/fc-run/users.json
+""" % {"ip": args.proxy_ip, "pw": PASSWORD, "bin": args.proxy_bin, "user": args.service_user}
     sh(args, args.proxy, "sudo bash -s", stdin=script)
     # client side files of the certificate run, and the direct URI of Atlas (a mode-0600 file on the load host)
     sh(args, args.sim, "mkdir -p ~/fc-certs && chmod 700 ~/fc-certs")
     for f in ("ca.pem", "client.pem"):
         data = sh(args, args.proxy, "sudo cat /var/lib/fc-run/certs/%s" % f)
         sh(args, args.sim, "umask 077; cat > ~/fc-certs/%s" % f, stdin=data)
-    uri = sh(args, args.proxy, "sudo awk '/^%s=/{sub(/^%s=/,\"\"); print}' /etc/mongodb-atlas-proxy/env" % (args.atlas_var, args.atlas_var)).strip()
+    uri = sh(args, args.proxy, "sudo awk '/^%s=/{sub(/^%s=/,\"\"); print}' %s" % (args.atlas_var, args.atlas_var, shlex.quote(args.env_file))).strip()
     base = uri.split("?")[0]
     sh(args, args.sim, "umask 077; cat > ~/.fcenv", stdin="export FC_DIRECT_URI='%s?appName=fcost&maxPoolSize=400'\n" % base)
     # the proxy's own Atlas URI keeps its maxPoolSize=200 and label
@@ -102,9 +102,9 @@ chown mongodb-atlas-proxy:mongodb-atlas-proxy /var/lib/fc-run/users.json
 
 def start_proxy(args, flags):
     sh(args, args.proxy, "sudo systemctl stop %s 2>/dev/null; sudo systemctl reset-failed %s 2>/dev/null; true" % (UNIT, UNIT), check=False)
-    cmd = ("sudo systemd-run --unit=%s --collect -p EnvironmentFile=/etc/mongodb-atlas-proxy/env -p User=mongodb-atlas-proxy "
+    cmd = ("sudo systemd-run --unit=%s --collect -p EnvironmentFile=%s -p User=%s "
            "-p LimitNOFILE=65536 -p StateDirectory=fc-run %s -network tcp4 -loglevel warn -statsd off %s "
-           "'%s:%d=$${%s}'") % (UNIT, BIN, " ".join(shlex.quote(f).replace("$", "$$") for f in flags), args.proxy_ip, PORT, args.atlas_var)
+           "'%s:%d=$${%s}'") % (UNIT, shlex.quote(args.env_file), args.service_user, args.proxy_bin, " ".join(shlex.quote(f).replace("$", "$$") for f in flags), args.proxy_ip, PORT, args.atlas_var)
     sh(args, args.proxy, cmd)
     for _ in range(60):
         time.sleep(1)
@@ -216,6 +216,9 @@ def main():
     ap.add_argument("--proxy", required=True, help="ssh alias of the proxy host")
     ap.add_argument("--proxy-ip", required=True, help="private address of the proxy host (the load host connects to it)")
     ap.add_argument("--sim", required=True, help="ssh alias of the load host (has ~/writeload)")
+    ap.add_argument("--proxy-bin", required=True, help="path of the mongodb-atlas-proxy binary on the proxy host")
+    ap.add_argument("--env-file", required=True, help="environment file on the proxy host that defines the Atlas URI variable")
+    ap.add_argument("--service-user", default="mongodb-atlas-proxy", help="user that the transient unit runs as on the proxy host")
     ap.add_argument("--atlas-var", default="ATLAS_URI", help="variable of the proxy host's env file that holds the Atlas URI to load (ATLAS_URI: cluster 1, ATLAS_URI_2: cluster 2)")
     ap.add_argument("--tps", type=int, default=3500)
     ap.add_argument("--duration", type=int, default=90, help="seconds at the target rate, after a 15 s ramp")
@@ -226,6 +229,7 @@ def main():
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
+    args.sim_home = sh(args, args.sim, "echo $HOME").strip()
     prepare(args)
     want = [x for x in args.only.split(",") if x]
     rows = []

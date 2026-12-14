@@ -142,7 +142,7 @@ def main():
         by = {}
         for r in runs:
             by.setdefault((r["lang"], r["version"]), {})[r["mode"]] = r
-        out += [f"## MongoDB server {d['server']}", "", f"Run: {d.get('when', '?')}. `ok/total` counts the checks that apply to the driver, "
+        out += [f"## MongoDB server {d['server']}", "", f"`ok/total` counts the checks that apply to the driver, "
                 "through the proxy; documented refusals (a driver told to use `replicaSet=` and the like) count as ok when they are refused.", "",
                 "| Driver | Version | Checks ok | Verdict | Fails through the proxy only | Fails without the proxy as well, or the driver has no such feature |", "|---|---|---|---|---|---|"]
         details = []

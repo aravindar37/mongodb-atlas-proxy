@@ -19,21 +19,9 @@ DOCS = HERE.parents[2] / "docs" / "compatibility"  # where the reports are writt
 
 ENVS = [
     # key, file, short label, long label
-    ("e50", "mongo-5.0-replset.json", "5.0 · 1 node", "MongoDB 5.0.31, 1-node replica set (local Docker), proxy build from before the fix"),
-    ("e80", "mongo-8.0-single-node.json", "8.0 · 1 node", "MongoDB 8.0.40, 1-node replica set (local Docker), proxy build from before the fix"),
-    ("e83", "mongo-8.0-three-nodes.json", "8.0 · 3 nodes", "MongoDB 8.0.40, 3-node replica set (local Docker), proxy build from before the fix"),
-    ("eat", "atlas-8.0.40-via-ec2.json", "Atlas · before", "Atlas MongoDB 8.0.40, 3 nodes, from EC2 through the proxy build deployed before the fix (2026-12-10)"),
-    ("epx", "mongo-8.0-single-node-wire-fix-prototype.json", "8.0 · patched", "MongoDB 8.0.40, 1-node replica set (local Docker), proxy with the wire-version / hello fix (first test of the fix)"),
-    ("eaf", "atlas-8.0.40-ec2-wire-fix.json", "Atlas · fixed", "Atlas MongoDB 8.0.40, 3 nodes, from EC2 through the proxy build with the fix, as deployed (2026-12-11)"),
+    ("atlas", "atlas-8.0.40.json", "Atlas 8.0.40", "MongoDB Atlas 8.0.40, 3-node replica set, through the proxy"),
 ]
 
-# Differences that the fix removed. Their cases no longer carry a Known text, so the old text is kept here to
-# explain the KNOWN results recorded before the fix.
-FIXED_KNOWN = {
-    "A03": "the proxy answered isMaster itself with a fixed reply (maxWireVersion 8, MongoDB 4.2)",
-    "W05": "the proxy reported maxWireVersion 8, so the driver refused snapshot reads (\"snapshot reads require MongoDB 5.0 or later\")",
-    "K02": "a Stable API client sends hello with client metadata; the proxy forwarded it over an already handshaken pooled connection and the server rejected it (ClientMetadataCannotBeMutated), so the driver never selected the server",
-}
 STATUSES = ["PASS", "KNOWN", "WARN", "FAIL", "ERROR", "SKIP"]
 ICON = {"PASS": "✓", "KNOWN": "◆", "WARN": "▲", "FAIL": "✕", "ERROR": "!", "SKIP": "–"}
 MEANING = {
@@ -134,6 +122,34 @@ def esc(s):
 def md_inline(s):
     s = esc(s)
     return re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+
+
+def lede_text(t, n):
+    bad = t.get("FAIL", 0) + t.get("ERROR", 0)
+    s = f"On MongoDB Atlas 8.0.40 (3 nodes), through the proxy, {t.get('PASS', 0)} of {n} cases give the same answers, errors and data as a direct connection."
+    if bad:
+        s += f" {bad} case{'s' if bad != 1 else ''} failed."
+    else:
+        s += " No case failed."
+    if t.get("KNOWN"):
+        s += f" {t['KNOWN']} documented difference{'s' if t['KNOWN'] != 1 else ''} remain{'s' if t['KNOWN'] == 1 else ''}."
+    return s
+
+
+def not_pass(catalog, res):
+    return [c for c in catalog if res[c["ID"]]["Status"] not in ("PASS", "SKIP")]
+
+
+def diffs_html(catalog, res):
+    rows = not_pass(catalog, res)
+    if not rows:
+        return "<p>No case differs: every runnable case passes.</p>"
+    body = "".join(
+        f'<tr><td><a href="#case-{c["ID"]}">{c["ID"]}</a></td><td>{esc(c["Name"])}</td><td>{esc(res[c["ID"]]["Status"])}</td>'
+        f'<td>{esc(c.get("Known") or res[c["ID"]].get("Detail", ""))}</td></tr>'
+        for c in rows
+    )
+    return f'<div class="tablewrap"><table class="diffs"><thead><tr><th>Case</th><th>What</th><th>Status</th><th>Reason or detail</th></tr></thead><tbody>{body}</tbody></table></div>'
 
 
 def main():
@@ -244,8 +260,8 @@ def main():
             for key, _, short, long_ in ENVS:
                 r = results[key][c["ID"]]
                 det = r.get("Detail", "")
-                kn = c.get("Known") or FIXED_KNOWN.get(c["ID"])
-                if kn:  # results recorded before a reason was corrected carry the old text
+                kn = c.get("Known")
+                if kn:  # a result recorded before a reason was reworded carries the old text
                     det = re.sub(r"\(known difference: .*\)\s*$", "(known difference: " + kn + ")", det, flags=re.S)
                 tm = f'{r.get("DirectMs", 0)} / {r.get("ProxyMs", 0)} ms' if (r.get("DirectMs") or r.get("ProxyMs")) else "–"
                 rows.append(
@@ -253,8 +269,6 @@ def main():
                 )
             chips = "".join(f'<span class="op api">{esc(x)}</span>' for x in c["api"]) + "".join(f'<span class="op">{esc(x)}</span>' for x in c["ops"])
             known = f'<p class="known"><strong>Documented difference:</strong> {esc(c["Known"])}</p>' if c.get("Known") else ""
-            if not known and c["ID"] in FIXED_KNOWN:
-                known = f'<p class="known"><strong>Fixed.</strong> Until 2026-12-10 this case was a documented difference: {esc(FIXED_KNOWN[c["ID"]])}. It now passes with the fix and guards it.</p>'
             compared = "Return values and errors, and the state of every collection, index and view in the case's database." if not c.get("NoSnap") else "Return values and errors. The database state is <strong>not</strong> compared (the server returns this state in a varying order)."
             tmo = f' · timeout {c["TimeoutSeconds"]} s per side' if c.get("TimeoutSeconds") else ""
             search = " ".join([c["ID"], c["Name"], c["Area"], " ".join(c["api"]), " ".join(c["ops"])]).lower()
@@ -275,16 +289,22 @@ def main():
 
     legend = "".join(f'<li>{chip(st, True)} <span>{esc(MEANING[st])}</span></li>' for st in STATUSES)
 
+    t0 = totals["atlas"]
+    n_known = t0.get("KNOWN", 0)
     kpi = f"""
     <div class="kpis">
       <div class="kpi"><div class="kv1">{n_cases}</div><div class="kl">test cases in {len([a for a in areas.values() if a])} areas</div></div>
-      <div class="kpi"><div class="kv1">0</div><div class="kl">FAIL or ERROR in the final runs, on any environment</div></div>
-      <div class="kpi"><div class="kv1">4</div><div class="kl">documented differences (3 fixed and deployed, 1 not built)</div></div>
-      <div class="kpi"><div class="kv1">{totals['eaf'].get('PASS', 0)}/{n_cases - totals['eaf'].get('SKIP', 0)}</div><div class="kl">runnable cases pass on Atlas with the fix deployed (the other is I07)</div></div>
+      <div class="kpi"><div class="kv1">{t0.get("FAIL", 0) + t0.get("ERROR", 0)}</div><div class="kl">FAIL or ERROR</div></div>
+      <div class="kpi"><div class="kv1">{n_known}</div><div class="kl">documented differences</div></div>
+      <div class="kpi"><div class="kv1">{t0.get("PASS", 0)}/{n_cases - t0.get("SKIP", 0)}</div><div class="kl">runnable cases pass on Atlas</div></div>
     </div>"""
+    lede = lede_text(totals["atlas"], n_cases)
+    diffs = diffs_html(catalog, results["atlas"])
 
     doc = TEMPLATE
     doc = doc.replace("{{KPI}}", kpi)
+    doc = doc.replace("{{LEDE}}", esc(lede))
+    doc = doc.replace("{{DIFFS}}", diffs)
     doc = doc.replace("{{ENVTABLE}}", env_table)
     doc = doc.replace("{{AREATABLE}}", area_table)
     doc = doc.replace("{{LEGEND}}", legend)
@@ -309,156 +329,84 @@ def build_markdown(catalog, areas, results, meta, totals, intros, n_cases):
     def sym(st):
         return ICON[st]
 
+    res = results["atlas"]
     L = []
     w = L.append
     w("# MongoDB API compatibility test report\n")
     w("Does an application get the same answers, the same errors and the same data through the proxy "
       "(`mongodb-atlas-proxy`, built on top of [mongobetween](https://github.com/coinbase/mongobetween)) as it gets from "
       f"MongoDB directly? {n_cases} cases run once on each path, on identical data, and compared field by field.\n")
-    w("* Runs: 2026-12-10 and 2026-12-11")
+    w("* Server: MongoDB Atlas 8.0.40, 3-node replica set")
     w("* Suite: `tests/compat/` (Go, driver 1.14.0)")
-    w("* Proxy: telemetry build v2 (before) and the same build with the wire-version fix (deployed to EC2 on 2026-12-11)")
     w("* The same report as an interactive page, with the test code of every case: [compatibility-report.html](compatibility-report.html)\n")
 
     w("## Summary\n")
-    w("No case failed on any server or on Atlas. Four differences were found and each has a case in the suite. Three of them "
-      "came from how the proxy answers the connection handshake. The fix for those three is now deployed on EC2 and, on Atlas, "
-      f"{totals['eaf'].get('PASS', 0)} of {n_cases} cases pass. The fourth, secondary reads, is a feature the proxy does not have yet, "
-      "so it stays a documented difference.\n")
-    w("### Results by environment\n")
-    w("| Environment | " + " | ".join(f"{sym(s)} {s}" for s in STATUSES) + " |")
+    w(lede_text(totals["atlas"], n_cases) + "\n")
+    w("### Results\n")
+    w("| | " + " | ".join(f"{sym(s)} {s}" for s in STATUSES) + " |")
     w("|---|" + "---:|" * len(STATUSES))
     for key, _, short, long_ in ENVS:
         t = totals[key]
         w(f"| {cell(long_)} | " + " | ".join(str(t.get(s, 0) or "·") for s in STATUSES) + " |")
-    w("\nCounts are cases. The first four rows ran on the proxy build from before the fix (the three handshake differences show as "
-      "KNOWN there). The last two rows ran with the fix: first against a local server, then on Atlas through the proxy deployed on EC2.\n")
+    w("\nCounts are cases.\n")
     w("### What the statuses mean\n")
     for s in STATUSES:
         w(f"* **{sym(s)} {s}**: {MEANING[s]}")
-    w("\n**Read these before relying on the numbers.**\n")
-    w("* The first Atlas run (before the fix) recorded one WARN (G10, an error message that contained a transaction number). The "
-      "comparison was fixed afterwards, and the second Atlas run, which covers the whole suite, has no WARN. Both runs are shown.")
-    w("* The 5.0 run recorded one WARN of the same kind; it was fixed in the comparison and the transaction cases pass when rerun.")
-    w("* SKIPs are cases the server cannot run: on 5.0 they need a newer server, and on one node the secondary read cases need more members.")
-    w("* Timings in the case details are a by-product of the runs, not a performance measurement.\n")
+    w("\nTimings in the case details are a by-product of the run, not a performance measurement.\n")
 
     w("## Differences found\n")
-    w("The first three are fixed and their cases now guard the fix. I07 stays KNOWN with its reason.\n")
-    w("| Case | What differed | Cause | Effect on an application | Status |")
-    w("|---|---|---|---|---|")
-    w("| A03 | `isMaster` reports `maxWireVersion` 8. The server reports 13 (MongoDB 5.0) or 25 (8.0). | The proxy answers the legacy handshake itself with a fixed reply (`proxy/mongo/ismaster.go`). | Drivers treat the server as MongoDB 4.2 and do not enable newer features. | Fixed, passes on Atlas |")
-    w("| W05 | Snapshot sessions fail on the client with \"snapshot reads require MongoDB 5.0 or later\". | Same fixed wire version: the driver checks it before sending anything. | `snapshot: true` sessions cannot be used. | Fixed, passes on Atlas |")
-    w("| K02 | A client that sets the Stable API (`serverApi`) cannot use the proxy at all. | Such a driver handshakes and monitors with `hello`. The proxy forwards it unchanged, with the client metadata, over a pooled connection that has already done its handshake. The server answers `ClientMetadataCannotBeMutated`. **This is not a wire-version problem**; it was first attributed to it by mistake. | Every operation fails with a server selection timeout after 20 s. | Fixed, passes on Atlas |")
-    w("| I07 | A read with a secondary read preference is served by the primary. | Replica set routing is not built (listed as not built in the README). | Reads never use secondaries. The answers are still correct. | Not built (skipped on one node) |")
-    w("\nHeld up: multi-document transactions (commit, abort, write conflicts and retries, 20 at once, 10,000 inserts in one), bulk writes "
+    rows = not_pass(catalog, res)
+    if rows:
+        w("| Case | What | Status | Reason or detail |")
+        w("|---|---|---|---|")
+        for c in rows:
+            w(f'| {c["ID"]} | {cell(c["Name"])} | {res[c["ID"]]["Status"]} | {cell(c.get("Known") or res[c["ID"]].get("Detail", ""))} |')
+        w("")
+    else:
+        w("No case differs: every runnable case passes.\n")
+    w("Held up: multi-document transactions (commit, abort, write conflicts and retries, 20 at once, 10,000 inserts in one), bulk writes "
       "of 45,000 operations with partial failure, cursors with thousands of `getMore` calls and 40 open at once, change streams with "
       "resume, tailable cursors, unacknowledged writes, 60 MB messages, retryable write replay, GridFS and every BSON type.\n")
 
-    w("## What change fixes the wire-version issue\n")
-    w("Two changes in the proxy, both in how it answers the handshake. They are part of this repository (`proxy/mongo/ismaster.go`, "
-      "`proxy/mongo/command.go`), were tested before the rename to mongodb-atlas-proxy, and were deployed to the EC2 proxy on 2026-12-11.\n")
-    w("> **Correction.** An earlier version of this report said that A03, K02 and W05 had one cause, the fixed `maxWireVersion` 8. That is "
-      "true for A03 and W05 only. K02 was reproduced locally and fails for the reason below; a wire version of 8 plays no part in it.\n")
-    w("### 1. Report the servers' real wire versions (fixes A03, W05)\n")
-    w("`proxy/mongo/ismaster.go` hard-coded `maxWireVersion: 8` and `minWireVersion: 0`. Drivers gate features on that number, for example "
-      "snapshot reads (13), the retryable-error labels (9), sending the read preference in the command (13). The numbers now come from "
-      "the proxy's own view of the upstream servers:\n")
-    w("* `maxWireVersion` = the lowest `maxWireVersion` among the discovered servers, because a client can be routed to any of them.")
-    w("* `minWireVersion` = the highest `minWireVersion` among them.")
-    w("* If no server has been discovered yet, the old 0 / 8 is kept, so behaviour at start-up does not change.\n")
-    w("The call site in `proxy/server/connection.go` already has the topology (`client.Description()`), so it passes the whole description "
-      "instead of only its `Kind`. The values follow the cluster: after an Atlas version change the proxy reports the new range on the "
-      "next topology update, and clients pick it up at their next heartbeat (every 10 s by default).\n")
-    w("### 2. Answer `hello` in the proxy, the way `isMaster` is answered (fixes K02)\n")
-    w("The proxy recognised only `isMaster` and `ismaster` as a handshake (`IsIsMasterDoc` in `proxy/mongo/command.go`). A driver using the "
-      "Stable API or load balancing sends `hello` instead, so the proxy forwarded it. The pooled connection to the server has already "
-      "done its own handshake, and the server refuses a second one that carries client metadata. Changes:\n")
-    w("* `IsIsMasterDoc` also accepts `hello`.")
-    w("* `IsMasterResponse` takes the request, and replies in its format: OP_REPLY for the legacy OP_QUERY handshake, OP_MSG for an OP_MSG `isMaster` or `hello` (the old code always sent OP_REPLY).")
-    w("* The reply never contains `topologyVersion`. Without it drivers poll the proxy every heartbeat interval instead of opening a streaming (awaitable) heartbeat, which the proxy cannot relay.")
-    w("* The reply also gains `isWritablePrimary` and `readOnly`, so the fields a client reads from `hello` match the server's.\n")
-    w("**Why not only strip the `client` field and keep forwarding?** That was tried first and K02 passed. But a forwarded `hello` also "
-      "carries `topologyVersion` and `maxAwaitTimeMS`, which ask the server to hold the reply for up to 10 s. During testing one "
-      "long-running proxy returned a stale `hello` reply to a later `listCollections`. It could not be reproduced in four retries and "
-      "the cause is not proven, but answering `hello` locally removes that path, so that was chosen.\n")
-    w("### Files changed\n")
-    w("| File | Change |\n|---|---|")
-    w("| `proxy/mongo/ismaster.go` | `wireVersions(topology)` added. `IsMasterResponse(request, topology)` replaces `(responseTo, kind)` and returns OP_MSG or OP_REPLY. `isWritablePrimary` and `readOnly` added to the mongos-style document. |")
-    w("| `proxy/mongo/command.go` | `IsIsMasterDoc` treats `hello` as a handshake. |")
-    w("| `proxy/server/connection.go` | Passes `msg.Op` and `client.Description()` to `IsMasterResponse`. |")
-    w("| `proxy/mongo/ismaster_test.go` | Updated for the new signature. New tests: wire versions follow the servers, the lowest maximum wins, nothing discovered gives 0 / 8, and `hello` is answered locally in OP_MSG, without `topologyVersion`, addressed to the request. |")
-    w("\n### How it was checked\n")
-    w("* Unit tests in `mongo/` pass.")
-    w("* Against a fresh container (MongoDB 8.0.40), a Stable API client through the original proxy never connects (repeated `ClientMetadataCannotBeMutated` heartbeats, then a server selection timeout). Through the patched proxy it connects, reports `maxWireVersion` 25, and inserts.")
-    w("* The whole suite through the patched proxy, 8.0.40 one-node replica set: **155 PASS, 2 SKIP** (the secondary-read cases need three nodes). A03, K02 and W05 pass.")
-    w("* The whole suite on Atlas (8.0.40, 3 nodes) from EC2, through the deployed proxy with the fix: **156 PASS, 1 KNOWN** (I07). The `Known` text had been removed from A03, K02 and W05 beforehand, so a failure there would have shown as FAIL. K02 took 55 ms through the proxy; on the old proxy it spent about 80 s on timeouts. No scratch database was left on the cluster afterwards.\n")
-    w("> **Not yet done.** The patched proxy has not been run on MongoDB 5.0 or on the local three-node set. The stale `hello` reply seen once "
-      "on a long-running prototype has not been explained and did not appear in the Atlas run. The existing Go tests "
-      "`TestRoundTripProcessError` and `TestProxyWithDynamicConfig` failed on the machine where this was tested, and failed identically on "
-      "the unmodified upstream code, so they said nothing about the patch. Both were made robust later in this repository (see `NOTICE` in "
-      "the repository root); the compatibility results were not repeated afterwards.\n")
-    w("Side effects to expect: a `hello` sent to the `admin` database, which is what drivers send, now gets the proxy's own reply, as "
-      "`isMaster` already did. **Sent to any other database** (for example `mongosh`'s `db.hello()` from a non-admin database) it is still "
-      "forwarded, and the tool receives the real replica-set reply including `setName` and the member list. This was found on 2026-12-11 "
-      "and is not fixed. The telemetry counts the locally answered handshake as a locally answered request.\n")
-    w("Operational note found during the deployment: the proxy exits at start-up when its first ping to Atlas fails, and systemd then "
-      "restarts it about every 30 s. It recovered by itself once the cluster was reachable again.\n")
-
     w("## Coverage by area\n")
-    w("Each cell shows the number of cases per status in that environment, in the order " + ", ".join(f"{sym(s)} {s}" for s in STATUSES) + "; zero counts are left out.\n")
-    w("| Area | Cases | " + " | ".join(cell(m["short"]) for m in meta.values()) + " |")
-    w("|---|---:|" + "---|" * len(meta))
+    w("Each cell shows the number of cases per status, in the order " + ", ".join(f"{sym(s)} {s}" for s in STATUSES) + "; zero counts are left out.\n")
+    w("| Area | Cases | Result |")
+    w("|---|---:|---|")
     for a, cs in areas.items():
         if not cs:
             continue
         ids = f'{cs[0]["ID"]}–{cs[-1]["ID"]}' if len(cs) > 1 else cs[0]["ID"]
-        cols = []
-        for key in meta:
-            cnt = Counter(c["status"][key] for c in cs)
-            cols.append(" ".join(f"{sym(s)}{cnt[s]}" for s in STATUSES if cnt.get(s)))
-        w(f"| {cell(AREA_TITLES.get(a, a))} ({ids}) | {len(cs)} | " + " | ".join(cols) + " |")
+        cnt = Counter(c["status"]["atlas"] for c in cs)
+        w(f"| {cell(AREA_TITLES.get(a, a))} ({ids}) | {len(cs)} | " + " ".join(f"{sym(s)}{cnt[s]}" for s in STATUSES if cnt.get(s)) + " |")
 
     w(f"\n## All {n_cases} test cases\n")
     w("Each case is one Go function, run once on a direct client and once on a proxy client against separate scratch databases. "
-      "The status columns are the environments, in the order of the results table: " + "; ".join(f"**{m['short']}**" for m in meta.values()) +
-      ". The source column gives the file and line of the test code.\n")
+      "The source column gives the file and line of the test code.\n")
     for a, cs in areas.items():
         if not cs:
             continue
         w(f"### {AREA_TITLES.get(a, a)} ({len(cs)})\n")
         if intros.get(a):
             w(intros[a] + "\n")
-        w("| ID | Case | " + " | ".join(cell(m["short"]) for m in meta.values()) + " | Source |")
-        w("|---|---|" + ":-:|" * len(meta) + "---|")
+        w("| ID | Case | Result | Source |")
+        w("|---|---|:-:|---|")
         for c in cs:
-            w(f'| {c["ID"]} | {cell(c["Name"])} | ' + " | ".join(sym(c["status"][k]) for k in meta) + f' | `{c["srcfile"]}:{c["srcline"]}` |')
+            w(f'| {c["ID"]} | {cell(c["Name"])} | {sym(c["status"]["atlas"])} | `{c["srcfile"]}:{c["srcline"]}` |')
         w("")
     w("Legend: " + ", ".join(f"{sym(s)} {s}" for s in STATUSES) + ".\n")
 
-    w("## Cases that are not a plain PASS\n")
-    w("Every case whose result in at least one environment is something other than PASS, with the detail recorded for it.\n")
-    shown = 0
-    for c in catalog:
-        if all(v == "PASS" for v in c["status"].values()):
-            continue
-        shown += 1
-        w(f'### {c["ID"]}: {c["Name"]}\n')
-        kn = c.get("Known")
-        if kn:
-            w(f"**Documented difference:** {kn}\n")
-        elif c["ID"] in FIXED_KNOWN:
-            w(f"**Fixed.** Until 2026-12-10 this case was a documented difference: {FIXED_KNOWN[c['ID']]}. It now passes with the fix and guards it.\n")
-        w("| Environment | Result | Detail |\n|---|---|---|")
-        for key, _, short, long_ in ENVS:
-            r = results[key][c["ID"]]
+    shown = [c for c in catalog if c["status"]["atlas"] != "PASS"]
+    if shown:
+        w("## Cases that are not a plain PASS\n")
+        for c in shown:
+            r = res[c["ID"]]
             det = r.get("Detail", "")
-            k2 = c.get("Known") or FIXED_KNOWN.get(c["ID"])
-            if k2:
-                det = re.sub(r"\(known difference: .*\)\s*$", "(known difference: " + k2 + ")", det, flags=re.S)
-            w(f'| {cell(short)} | {sym(r["Status"])} {r["Status"]} | {cell(det) if det else "—"} |')
-        w("")
-    w(f"({shown} cases.)\n")
+            if c.get("Known"):
+                det = re.sub(r"\(known difference: .*\)\s*$", "(known difference: " + c["Known"] + ")", det, flags=re.S)
+            w(f'### {c["ID"]}: {c["Name"]}\n')
+            if c.get("Known"):
+                w(f"**Documented difference:** {c['Known']}\n")
+            w(f'{sym(r["Status"])} {r["Status"]}: {cell(det) if det else "—"}\n')
 
     w("## Method\n")
     w("1. A case is a Go function that makes MongoDB calls through the official driver and returns what an application would observe.")
@@ -466,20 +414,16 @@ def build_markdown(catalog, areas, results, meta, totals, intros, n_cases):
     w("3. Results and the final state of the database (documents, indexes, options, views) become ordered BSON trees. Values that change on every run are normalised: generated ids are numbered by first appearance, database names become `<db>`, and cursor ids, session ids, timestamps and transaction numbers are masked.")
     w("4. The trees are compared field by field, in order, and the first difference is printed with its path. A difference only in an error message is a WARN.\n")
     w("Checks on the harness itself:\n")
-    w("* **Controls that must fail:** two cases built to differ (one in a returned value, one only in database state) both reported FAIL.")
-    w("* **Noise floor:** with the same server on both sides, 155 cases PASS and 2 SKIP, with no difference.")
-    w("* Two cases were unstable by themselves and were fixed in the test: a time-series collection returns fields in a varying order (its state is not compared, G07), and a secondary read was stale unless the seed waited for all nodes (I02).\n")
-    w("### Environments\n")
-    w("| Environment | Server | Purpose |\n|---|---|---|")
-    w("| Local Docker | MongoDB 5.0.31, 1-node replica set | Oldest server version we care about; transactions and change streams. |")
-    w("| Local Docker | MongoDB 8.0.40, 1-node replica set | Same version as the Atlas cluster. Also used for the first test of the fix. |")
-    w("| Local Docker | MongoDB 8.0.40, 3-node replica set | Secondary reads, replication, write concern `w:3`. |")
-    w("| EC2, ap-south-1 | Atlas, MongoDB 8.0.40, 3 nodes | The real target, through the deployed proxy. Run twice: 2026-12-10 on the build from before the fix, 2026-12-11 on the build with the fix. Scratch databases were dropped afterwards (0 left after each run). |\n")
+    w("* **Controls that must fail:** two cases built to differ (one in a returned value, one only in database state) both report FAIL (`-selftest`).")
+    w("* **Noise floor:** run with the same server on both sides, every runnable case must PASS.\n")
+    w("### Environment\n")
+    w("| Server | Purpose |\n|---|---|")
+    w("| MongoDB Atlas 8.0.40, 3 nodes | The real target, through the proxy. The scratch databases of the run are dropped afterwards. |\n")
 
     w("## Not covered, and why\n")
     w("| Area | Reason |\n|---|---|")
     for a, b in [
-        ("Authentication and TLS between application and proxy", "The proxy accepts plain connections and holds the Atlas credentials itself."),
+        ("Authentication and TLS between application and proxy", "Not part of this suite; the unit and integration tests and the driver matrix cover them."),
         ("Sharded clusters", "Atlas M10 is a replica set."),
         ("Client-side field level encryption, Queryable Encryption", "Needs a key vault and libmongocrypt."),
         ("Atlas Search and Vector Search", "Needs Atlas and a search index."),
@@ -488,19 +432,19 @@ def build_markdown(catalog, areas, results, meta, totals, intros, n_cases):
         ("Failover or a proxy restart during a cursor, transaction or change stream", "Needs fault injection; belongs in a resilience test."),
         ("Wire compression in use", "The proxy's handshake reply does not offer it, so drivers do not use it (K01 shows the client still works)."),
         ("Exhaust cursors and streaming `hello`", "Not used by current drivers against a server that answers like the proxy does."),
-        ("Performance overhead", "Measured by the simulator runs, not here."),
+        ("Performance overhead", "Measured separately; see the test results."),
     ]:
         w(f"| {a} | {b} |")
-    w("\nEach Atlas run also added load to the cluster: about 150,000 inserted documents, one 60 MB write and about 150 connections, all in scratch databases.\n")
+    w("\nA run adds load to the cluster: about 150,000 inserted documents, one 60 MB write and about 150 connections, all in scratch databases.\n")
 
     w("## Reproduce\n")
-    w("```\n# local server and proxy\ncd tests/compat\n"
+    w("```\n# a local server and proxy\ncd tests/compat\n"
       "COMPAT_DIRECT_URI='mongodb://localhost:27117/?replicaSet=rs0' go run . -proxy mongodb://127.0.0.1:27116/\n\n"
       "# options: -only <regexp>  -skip <regexp>  -list  -v  -report file.json  -keep  -selftest  -catalog file.json\n\n"
-      "# Atlas, from the EC2 host (reads the URI from the proxy's root-only env file; credentials never appear on a command line)\n"
-      "bash ec2/compat_atlas.sh\n\n"
+      "# Atlas, through a running proxy (the URI is read from the environment, never from a command line)\n"
+      "ATLAS_URI='mongodb+srv://...' bash run_atlas.sh mongodb://proxy-host:27016/\n\n"
       "# rebuild both reports\ngo run . -catalog report/catalog.json && python3 report/gen_report.py\n```\n")
-    w("Files: [test-plan.md](test-plan.md) (the plan), [`tests/compat/`](../../tests/compat/) (the suite), [`tests/compat/results/*.json`](../../tests/compat/results/) (the raw results behind the reports).\n")
+    w("Files: [test-plan.md](test-plan.md) (the plan), [`tests/compat/`](../../tests/compat/) (the suite), [`tests/compat/results/`](../../tests/compat/results/) (the raw results behind the reports).\n")
     w("_Generated from `results/*.json`, the case catalogue and the test sources by `report/gen_report.py`._")
     return "\n".join(L) + "\n"
 

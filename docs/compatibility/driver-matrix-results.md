@@ -24,7 +24,7 @@ Checks ok / checks that apply, through the proxy (the same battery; documented r
 
 ## MongoDB server 4.4.30
 
-Run: 2026-12-13 12:40. `ok/total` counts the checks that apply to the driver, through the proxy; documented refusals (a driver told to use `replicaSet=` and the like) count as ok when they are refused.
+`ok/total` counts the checks that apply to the driver, through the proxy; documented refusals (a driver told to use `replicaSet=` and the like) count as ok when they are refused.
 
 | Driver | Version | Checks ok | Verdict | Fails through the proxy only | Fails without the proxy as well, or the driver has no such feature |
 |---|---|---|---|---|---|
@@ -59,7 +59,7 @@ Run: 2026-12-13 12:40. `ok/total` counts the checks that apply to the driver, th
 
 ## MongoDB server 5.0.33
 
-Run: 2026-12-13 12:35. `ok/total` counts the checks that apply to the driver, through the proxy; documented refusals (a driver told to use `replicaSet=` and the like) count as ok when they are refused.
+`ok/total` counts the checks that apply to the driver, through the proxy; documented refusals (a driver told to use `replicaSet=` and the like) count as ok when they are refused.
 
 | Driver | Version | Checks ok | Verdict | Fails through the proxy only | Fails without the proxy as well, or the driver has no such feature |
 |---|---|---|---|---|---|
@@ -85,7 +85,7 @@ Run: 2026-12-13 12:35. `ok/total` counts the checks that apply to the driver, th
 
 ## MongoDB server 6.0.28
 
-Run: 2026-12-13 12:31. `ok/total` counts the checks that apply to the driver, through the proxy; documented refusals (a driver told to use `replicaSet=` and the like) count as ok when they are refused.
+`ok/total` counts the checks that apply to the driver, through the proxy; documented refusals (a driver told to use `replicaSet=` and the like) count as ok when they are refused.
 
 | Driver | Version | Checks ok | Verdict | Fails through the proxy only | Fails without the proxy as well, or the driver has no such feature |
 |---|---|---|---|---|---|
@@ -111,7 +111,7 @@ Run: 2026-12-13 12:31. `ok/total` counts the checks that apply to the driver, th
 
 ## MongoDB server 7.0.50
 
-Run: 2026-12-13 12:27. `ok/total` counts the checks that apply to the driver, through the proxy; documented refusals (a driver told to use `replicaSet=` and the like) count as ok when they are refused.
+`ok/total` counts the checks that apply to the driver, through the proxy; documented refusals (a driver told to use `replicaSet=` and the like) count as ok when they are refused.
 
 | Driver | Version | Checks ok | Verdict | Fails through the proxy only | Fails without the proxy as well, or the driver has no such feature |
 |---|---|---|---|---|---|
@@ -137,7 +137,7 @@ Run: 2026-12-13 12:27. `ok/total` counts the checks that apply to the driver, th
 
 ## MongoDB server 8.0.40
 
-Run: 2026-12-13 12:51. `ok/total` counts the checks that apply to the driver, through the proxy; documented refusals (a driver told to use `replicaSet=` and the like) count as ok when they are refused.
+`ok/total` counts the checks that apply to the driver, through the proxy; documented refusals (a driver told to use `replicaSet=` and the like) count as ok when they are refused.
 
 | Driver | Version | Checks ok | Verdict | Fails through the proxy only | Fails without the proxy as well, or the driver has no such feature |
 |---|---|---|---|---|---|

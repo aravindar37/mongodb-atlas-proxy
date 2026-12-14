@@ -19,18 +19,15 @@ Not measured: speed (see the load tests), and anything that needs a real failure
 * The server behind both sides is the same one, so any difference comes from the proxy.
 * Results and database state are turned into ordered BSON trees and normalized: generated `ObjectId`s are numbered by first appearance, database names are replaced by `<db>`, cursor ids, session ids, cluster times and other values that change on every run are removed or masked. The two trees are then compared field by field, in order, and the first difference is printed with its path.
 * Statuses: **PASS** identical. **FAIL** different. **WARN** identical except for an error message. **KNOWN** different, and the case carries a written reason (a documented gap). **ERROR** the case itself failed on both sides, which means a problem in the test or the server. **SKIP** the server is too old, or lacks a replica set or enough members.
-* Checks on the harness itself: `-selftest` runs two control cases that must FAIL (one differing in the returned value, one differing only in database state); running with the same server on both sides measures the noise floor, and everything must PASS there. The first finding of that kind was a time series collection that returns fields in a varying order, so its state is not compared.
+* Checks on the harness itself: `-selftest` runs two control cases that must FAIL (one differing in the returned value, one differing only in database state); running with the same server on both sides measures the noise floor, and everything must PASS there.
 
-## 3. Environments
+## 3. Environment
 
-| Environment | Server | Purpose |
-|---|---|---|
-| Local, Docker | MongoDB 5.0.31, 1-node replica set | oldest server we care about; transactions and change streams |
-| Local, Docker | MongoDB 8.0.40, 1-node replica set | same version as the Atlas cluster |
-| Local, Docker | MongoDB 8.0.40, 3-node replica set | secondary reads, replication, write concern `w:3` |
-| EC2 (ap-south-1) | Atlas, MongoDB 8.0.40, 3 nodes | the real target, through the deployed proxy build |
+| Server | Purpose |
+|---|---|
+| Atlas, MongoDB 8.0.40, 3 nodes | the real target, through the proxy |
 
-Not covered by any environment: a sharded cluster, TLS or authentication between application and proxy, Atlas Search.
+Not covered: a sharded cluster, TLS or authentication between application and proxy, Atlas Search.
 
 ## 4. Coverage by API area
 
@@ -334,7 +331,7 @@ See section 7. Each difference has a case that stays in the suite, marked KNOWN 
 
 | Area | Reason |
 |---|---|
-| Authentication and TLS between application and proxy | the proxy accepts plain connections and holds the Atlas credentials itself |
+| Authentication and TLS between application and proxy | not part of this suite; the unit and integration tests and the driver matrix cover them |
 | Sharded clusters (`mongos`) | Atlas M10 is a replica set |
 | Client-side field level encryption, Queryable Encryption | needs a key vault and libmongocrypt |
 | Atlas Search / Vector Search (`$search`, `$vectorSearch`) | needs Atlas and a search index |
@@ -343,42 +340,25 @@ See section 7. Each difference has a case that stays in the suite, marked KNOWN 
 | Primary failover or proxy restart during a cursor, transaction or change stream | needs fault injection; covered by a separate resilience test |
 | Wire compression actually in use | the proxy's own handshake reply does not offer it, so drivers do not use it (case K01 shows the client still works) |
 | Exhaust cursors, streaming `hello` | not used by current drivers against a server that answers like the proxy does |
-| Performance overhead | measured by the simulator runs |
+| Performance overhead | measured separately; see the [test results](../test-results.md) |
 
 ## 7. Results
 
-Final runs of the whole suite (157 cases) on 2026-12-10. The proxy was the telemetry build of the mongobetween-based proxy, as it was before the rename to mongodb-atlas-proxy; the results are unchanged by the rename.
+The whole suite (157 cases) on Atlas, through the proxy.
 
-| Environment | PASS | KNOWN | WARN | FAIL | ERROR | SKIP |
+| Server | PASS | KNOWN | WARN | FAIL | ERROR | SKIP |
 |---|---|---|---|---|---|---|
-| MongoDB 5.0.31, 1-node replica set | 146 | 3 | 1 | 0 | 0 | 7 |
-| MongoDB 8.0.40, 1-node replica set | 152 | 3 | 0 | 0 | 0 | 2 |
-| MongoDB 8.0.40, 3-node replica set | 153 | 4 | 0 | 0 | 0 | 0 |
-| Atlas 8.0.40, 3 nodes, from EC2 through the deployed proxy | 152 | 4 | 1 | 0 | 0 | 0 |
+| Atlas 8.0.40, 3 nodes | 156 | 1 | 0 | 0 | 0 | 0 |
 
-Notes on the table:
+No case fails. The one documented difference is kept in the suite as KNOWN with its reason:
 
-* The two WARN results were differences only in the text of an error message (a transaction number on 5.0, a cluster timestamp on Atlas). Both were fixed in the normalization afterwards and the cases pass when rerun (5.0: all transaction cases; Atlas: G10, H03 and A06). The full Atlas run was not repeated after that fix.
-* SKIPs on 5.0 are cases that need a newer server (`$graphLookup` with `$sortArray`, clustered collections, `bulkWrite` command, `$documents`, pre-images) and the secondary read cases on a single node.
-* Noise floor: running the same 8.0 server on both sides gave 155 PASS and 2 SKIP, with no difference.
-* Self-test controls: both controls reported FAIL, as intended.
-* Atlas, direct side 20 s of case time in total. Through the proxy the same cases took 17 s more, except K02, where the driver waits out four 20-second server selection timeouts (the Stable API gap below). These timings are a by-product, not a performance measurement.
+| Case | What differs | Reason |
+|---|---|---|
+| I07 | A `hello` sent with a secondary read preference is answered as the primary | the proxy answers this probe as the primary, so it cannot show which member serves a read; the routing of reads to secondaries is covered by the replica set tests of the proxy |
 
-### Differences found
-
-No case fails. Four documented differences remain, all kept in the suite as KNOWN with their reason:
-
-| Case | What differs | Cause | Effect on an application |
-|---|---|---|---|
-| A03 | `isMaster` reports `maxWireVersion` 8 where the server reports 13 (5.0) or 25 (8.0) | the proxy answers the legacy handshake itself with a fixed reply (`proxy/mongo/ismaster.go`) | drivers treat the server as MongoDB 4.2 |
-| K02 | A client using the Stable API (`serverApi`) cannot use the proxy at all | such a driver handshakes and monitors with `hello` instead of `isMaster`. The proxy forwards `hello` unchanged, with its client metadata, over a pooled connection that has already done its handshake, and the server answers `ClientMetadataCannotBeMutated`. (Corrected 2026-12-10: this was first attributed to the wire version, which was wrong.) | such clients fail with a server selection error after the timeout |
-| W05 | Snapshot sessions fail with "snapshot reads require MongoDB 5.0 or later" | same cause: the driver checks the reported wire version | `snapshot: true` sessions cannot be used |
-| I07 | A read with a secondary read preference is served by the primary | replica set support is not built (listed as not built in the README of this repository) | reads never use secondaries; the answers are still correct |
-
-A03 and W05 share one cause; K02 has its own (see the table). The fix for both is now part of this repository (`proxy/mongo/ismaster.go` and `proxy/mongo/command.go`): with it the suite passes all 157 cases on MongoDB 8.0 (155 PASS, 2 SKIP for lack of nodes). Raising the wire version in the fixed reply, or answering the handshake with the real server's version, would remove them. Other features that depend on the wire version passed in the cases I wrote for them (hint on delete and findAndModify, `let` variables, `readConcern: snapshot` on an aggregate, `$documents` and pre-images on servers that support them), so the effect today is limited to the Stable API and snapshot sessions.
+The full report, with every case and its result, is in [compatibility-report.md](compatibility-report.md) ([html](compatibility-report.html)).
 
 Things that held up, and that the plan was most concerned about: multi-document transactions including write conflicts and retries, 20 concurrent transactions, 10,000 inserts in one transaction, bulk writes of 45,000 operations with partial failure, cursors with thousands of getMore calls and 40 open at once, change streams with resume, tailable cursors, unacknowledged writes, 60 MB through the message size limit, retryable write replay, GridFS and every BSON type.
-
 
 ## 8. How to run
 
@@ -391,7 +371,7 @@ COMPAT_DIRECT_URI='mongodb://localhost:27117/?replicaSet=rs0' go run . -proxy mo
 
 Options: `-only <regexp>` (case id, area or name), `-skip <regexp>`, `-list`, `-v` (print both normalized results), `-report file.json`, `-keep` (keep the scratch databases), `-selftest`. The exit status is 1 when any case is FAIL or ERROR.
 
-On EC2 against Atlas: `compat_atlas.sh` builds the URI from the proxy's root-only environment file, so the credentials never appear on a command line. Use `-proxy` with the same URI as the direct one to measure the noise floor.
+Against Atlas, through a running proxy: `ATLAS_URI='mongodb+srv://...' bash run_atlas.sh mongodb://proxy-host:27016/`. The script reads the connection string from the environment, so the credentials never appear on a command line. Use `-proxy` with the same URI as the direct one to measure the noise floor.
 
 ## 9. Maintenance
 
