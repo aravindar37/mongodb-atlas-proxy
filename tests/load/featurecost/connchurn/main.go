@@ -5,7 +5,7 @@
 // SCRAM login, a TLS handshake, a client certificate). Each cycle creates a client with a pool of one connection, pings
 // and disconnects: the proxy sees two new connections per cycle (the driver's monitoring connection and the pooled one).
 //
-//	connchurn -uri 'mongodb://10.0.17.165:28016/?appName=fcost' -rate 100 -duration 40s
+//	connchurn -uri 'mongodb://proxy-host:28016/?appName=fcost' -rate 100 -duration 40s
 package main
 
 import (

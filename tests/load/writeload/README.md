@@ -12,8 +12,8 @@ A small app that writes to MongoDB at a fixed rate with high concurrency. It loa
 
 ```bash
 go build -o writeload ./tests/load/writeload
-./writeload -uri 'mongodb://10.0.19.11:27016/' -app writer-c1 -tps 1500 -duration 2m -ramp 15s -workers 500 -coll events1500 -out out/c1
-./writeload -uri 'mongodb://10.0.19.11:27016/' -coll events1500 -cleanup   # drops writeload.events1500
+./writeload -uri 'mongodb://proxy-host:27016/' -app writer-c1 -tps 1500 -duration 2m -ramp 15s -workers 500 -coll events1500 -out out/c1
+./writeload -uri 'mongodb://proxy-host:27016/' -coll events1500 -cleanup   # drops writeload.events1500
 ```
 
 Output in `-out`: `windows.csv` (one row per second), `summary.json`, `target_samples.csv`.

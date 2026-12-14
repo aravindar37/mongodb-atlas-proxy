@@ -1,18 +1,28 @@
 #!/usr/bin/env python3
 """Runs one step of the many-apps test: two proxies and a load host, all through ssh.
 
-Each step: (re)starts a transient proxy unit on both proxy hosts (own ports, so the production unit is not touched; stop it
+Each step: (re)starts a transient proxy unit on both proxy hosts (own ports, so a production unit is not touched; stop it
 first if memory matters), starts a sampler of CPU, memory, descriptors and connections for each proxy, runs `appscale run` on
 the load host with both proxies in the seed list of every client, stops the samplers and saves everything under --out/NAME.
 
-  scale_test.py --ssh-config ssh_config --out results/scale run NAME --apps 5000 --rate 1500 --duration 180
+  scale_test.py --ssh-config ssh_config --topology topology.json --out results/scale run NAME --apps 5000 --rate 1500 --duration 180
   scale_test.py ... idle NAME --seconds 150        (no load: the proxies only, for the cost of a store poll)
   scale_test.py ... scrape NAME                    (what a /metrics scrape costs, for the apps seen by the running proxies)
   scale_test.py ... stop                           (stop the transient units)
 
---on-sim runs both proxies on the load host instead (127.0.0.1 and 127.0.0.2), for sizes the small proxy hosts cannot hold.
-The proxy host's /etc/mongodb-atlas-proxy/env (the load host's /etc/scale-proxy.env with --on-sim) must hold ATLAS_URI,
-ATLAS_URI_2, METADATA_URI and ADMIN_TOKEN. The load host needs ~/appscale and ~/.scpw (APPSCALE_PASSWORD=...).
+--topology names the machines; nothing about them is in this file. A JSON file:
+
+  {"bin": "path of the mongodb-atlas-proxy binary on the proxy hosts",
+   "load": {"ssh": "ssh alias of the load host", "user": "its login user", "home": "its home directory"},
+   "proxies": {"proxy1": {"ssh": "ssh alias", "ip": "address the clients use", "id": "proxy-1", "unit": "scale-run",
+                          "env": "environment file", "user": "service user", "state": "state directory"}, "proxy2": {...}},
+   "load_host_proxies": {"proxy1": {...}, "proxy2": {...}}}
+
+--on-sim runs both proxies on the load host instead (the "load_host_proxies" entries: for example the addresses 127.0.0.1 and
+127.0.0.2, "home" set to the load host's home directory), for sizes the proxy hosts cannot hold. An entry with a "home" runs
+as the load user from that directory; one without it runs as its service user with a systemd state directory.
+Each environment file must define ATLAS_URI, ATLAS_URI_2, METADATA_URI and ADMIN_TOKEN. The load host needs
+<home>/appscale and <home>/.scpw (APPSCALE_PASSWORD=...).
 """
 import argparse
 import json
@@ -21,21 +31,10 @@ import shlex
 import subprocess
 import time
 
-BIN = "/opt/mongodb-atlas-proxy/mongodb-atlas-proxy"
+TOPO = {}  # filled from --topology
 PORTS = (28016, 28026)
 ADMIN = 9101
 HERE = os.path.dirname(os.path.abspath(__file__))
-
-# name -> where it runs (an ssh alias), its address, proxy id, unit and environment file
-PROXIES = {
-    "proxy1": dict(ssh="proxy1", ip="10.0.19.11", id="proxy-1", unit="scale-run", env="/etc/mongodb-atlas-proxy/env", user="mongodb-atlas-proxy", state="/var/lib/scale-run"),
-    "proxy2": dict(ssh="proxy2", ip="10.0.17.165", id="proxy-2", unit="scale-run", env="/etc/mongodb-atlas-proxy/env", user="mongodb-atlas-proxy", state="/var/lib/scale-run"),
-}
-SIM_PROXIES = {
-    "simproxy1": dict(ssh="sim", ip="127.0.0.1", id="proxy-1", unit="scale-run-1", env="/etc/scale-proxy.env", user="ec2-user", state="/home/ec2-user/scale/state-1"),
-    "simproxy2": dict(ssh="sim", ip="127.0.0.2", id="proxy-2", unit="scale-run-2", env="/etc/scale-proxy.env", user="ec2-user", state="/home/ec2-user/scale/state-2"),
-}
-
 
 def sh(a, host, cmd, check=True, timeout=900, stdin=None):
     p = subprocess.run(["ssh", "-F", a.ssh_config, host, cmd], capture_output=True, text=True, timeout=timeout, input=stdin)
@@ -70,10 +69,10 @@ def stop_proxy(a, p):
 def start_proxy(a, p):
     stop_proxy(a, p)
     q = " ".join(shlex.quote(f) for f in proxy_flags(a, p))
-    state = "-p StateDirectory=scale-run" if p["user"] != "ec2-user" else "-p WorkingDirectory=/home/ec2-user"
-    pre = "mkdir -p %s; " % p["state"] if p["user"] == "ec2-user" else ""
+    state = "-p WorkingDirectory=%s" % p["home"] if p.get("home") else "-p StateDirectory=scale-run"
+    pre = "mkdir -p %s; " % p["state"] if p.get("home") else ""
     cmd = ("%ssudo systemd-run --unit=%s --collect -p EnvironmentFile=%s -p User=%s -p LimitNOFILE=300000 -p MemoryHigh=%s -p MemoryMax=%s %s %s %s") % (
-        pre, p["unit"], p["env"], p["user"], a.mem_high, a.mem_max, state, BIN, q)
+        pre, p["unit"], p["env"], p["user"], a.mem_high, a.mem_max, state, TOPO["bin"], q)
     sh(a, p["ssh"], cmd)
     for _ in range(90):
         time.sleep(1)
@@ -143,12 +142,13 @@ def cmd_run(a, proxies):
     time.sleep(a.settle)
     seeds = ",".join(p["ip"] for p in proxies.values())
     ports = "%d,%d" % PORTS
-    load = ("sudo systemd-run --collect --wait --pipe --uid=ec2-user --gid=ec2-user -p LimitNOFILE=500000 -p EnvironmentFile=/home/ec2-user/.scpw "
-            "/home/ec2-user/appscale run -total %d -seeds %s -ports %s -apps %d -rate %s -duration %ds -connect-rate %d -max-inflight %d -out /home/ec2-user/scale/%s") % (
-        a.total, seeds, ports, a.apps, a.rate, a.duration, a.connect_rate, a.max_inflight, a.name)
+    lu, home = TOPO["load"]["user"], TOPO["load"]["home"]
+    load = ("sudo systemd-run --collect --wait --pipe --uid=%s --gid=%s -p LimitNOFILE=500000 -p EnvironmentFile=%s/.scpw "
+            "%s/appscale run -total %d -seeds %s -ports %s -apps %d -rate %s -duration %ds -connect-rate %d -max-inflight %d -out %s/scale/%s") % (
+        lu, lu, home, home, a.total, seeds, ports, a.apps, a.rate, a.duration, a.connect_rate, a.max_inflight, home, a.name)
     print("== %s: %d apps, %s ops/s, %ds" % (a.name, a.apps, a.rate, a.duration), flush=True)
     try:
-        p_ = subprocess.run(["ssh", "-F", a.ssh_config, "sim", "rm -rf ~/scale/%s; %s" % (a.name, load)], capture_output=True, text=True, timeout=a.duration + 3600)
+        p_ = subprocess.run(["ssh", "-F", a.ssh_config, TOPO["load"]["ssh"], "rm -rf ~/scale/%s; %s" % (a.name, load)], capture_output=True, text=True, timeout=a.duration + 3600)
         open(os.path.join(out, "load.log"), "w").write(p_.stdout + p_.stderr)
         time.sleep(a.settle)
         info = {name: {"after_run": digest_status(a, name, p, out)} for name, p in proxies.items()}
@@ -156,10 +156,10 @@ def cmd_run(a, proxies):
     finally:
         for name, p in proxies.items():
             stop_sampler(a, name, p, "run", out)
-    subprocess.run(["scp", "-F", a.ssh_config, "-q", "-r", "sim:~/scale/%s/." % a.name, out], check=False)
+    subprocess.run(["scp", "-F", a.ssh_config, "-q", "-r", "%s:~/scale/%s/." % (TOPO["load"]["ssh"], a.name), out], check=False)
     s = json.load(open(os.path.join(out, "summary.json")))
     m, b = s.get("measured") or {}, s["bring_up"]
-    result = {"name": a.name, "apps": a.apps, "rate": a.rate, "where": "sim host" if a.on_sim else "proxy hosts", "proxy_state_after": alive,
+    result = {"name": a.name, "apps": a.apps, "rate": a.rate, "where": "load host" if a.on_sim else "proxy hosts", "proxy_state_after": alive,
               "bring_up": {k: b[k] for k in ("requested", "ready", "failed", "seconds", "errors", "first_request_ms")}, "load": {}}
     if m:
         result["load"] = {k: m[k] for k in ("achieved_ok_per_sec", "ok", "errors", "dropped", "error_kinds", "service_ms", "from_schedule_ms", "max_service_ms", "cluster1_service_ms", "cluster2_service_ms",
@@ -217,8 +217,9 @@ def cmd_scrape(a, proxies):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ssh-config", required=True)
+    ap.add_argument("--topology", required=True, help="JSON file that names the hosts (see the top of this file)")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--on-sim", action="store_true", help="run both proxies on the load host")
+    ap.add_argument("--on-sim", action="store_true", help="run both proxies on the load host (the load_host_proxies of the topology file)")
     ap.add_argument("--meta-db", default="proxy_meta_scale")
     ap.add_argument("--max-apps", type=int, default=0)
     ap.add_argument("--poll", default="1m")
@@ -243,7 +244,8 @@ def main():
     s.add_argument("name")
     sub.add_parser("stop")
     a = ap.parse_args()
-    proxies = SIM_PROXIES if a.on_sim else PROXIES
+    TOPO.update(json.load(open(a.topology)))
+    proxies = TOPO["load_host_proxies" if a.on_sim else "proxies"]
     if a.cmd == "run":
         cmd_run(a, proxies)
     elif a.cmd == "idle":

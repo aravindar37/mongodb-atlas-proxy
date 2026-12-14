@@ -695,7 +695,7 @@
   "Area": "session",
   "Name": "a secondary read preference is served by a secondary",
   "MinNodes": 2,
-  "Known": "replica set support is not built yet (proxy-plan item 1): the proxy sends every read to the primary"
+  "Known": "the proxy answers this hello probe as the primary, so the probe cannot show which member serves a read; routing of reads to secondaries is covered by the replica set tests of the proxy"
  },
  {
   "ID": "J01",
