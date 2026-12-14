@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.mongodb.org/mongo-driver/bson"
@@ -26,7 +28,12 @@ import (
 func main() {
 	dbName := flag.String("db", metadata.DefaultDB, "database of the metadata store")
 	proxies := flag.String("proxies", "proxy-1,proxy-2", "proxy ids that get a settings document of their own (empty: only the default)")
-	apps := flag.Int("apps", 0, "create users app-0001 .. app-NNNN (password from META_USER_PASSWORD), each with the database app_NNNN")
+	apps := flag.Int("apps", 0, "create users app-0001 .. app-NNNN (password from META_USER_PASSWORD), each with the database app_NNNN; the last number is -from + apps - 1")
+	from := flag.Int("from", 1, "number of the first user created by -apps")
+	userPrefix := flag.String("user-prefix", "app-", "user names are this prefix and the number")
+	dbPrefix := flag.String("db-prefix", "app_", "database names are this prefix and the number")
+	digits := flag.Int("digits", 4, "digits of the number in the names")
+	workers := flag.Int("workers", 8, "parallel workers hashing passwords for -apps")
 	defaults := flag.String("default", "", "JSON file with the settings of the default document (default: observe-mode throttle, latency telemetry)")
 	version := flag.Int64("version", 1, "version written into the settings documents")
 	disable := flag.String("disable", "", "set disabled=true on this user (it cannot log in at the next read) and exit")
@@ -39,7 +46,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "META_URI is not set")
 		os.Exit(2)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	client, err := mongo.Connect(ctx, options.Client().ApplyURI(uri).SetAppName("metaseed"))
 	if err != nil {
@@ -115,13 +122,41 @@ func main() {
 			os.Exit(2)
 		}
 		users := db.Collection(metadata.UsersCollection)
-		for i := 1; i <= *apps; i++ {
-			name, dbn := fmt.Sprintf("app-%04d", i), fmt.Sprintf("app_%04d", i)
-			e, err := auth.NewEntry(pw, 0, []string{dbn})
-			must(err)
-			upsert(users, name, bson.M{"iterations": e.Iterations, "salt": e.Salt, "storedKey": e.StoredKey, "serverKey": e.ServerKey, "databases": e.Databases})
+		last := *from + *apps - 1
+		jobs := make(chan [2]int)
+		var wg sync.WaitGroup
+		var done atomic.Int64
+		for w := 0; w < *workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for r := range jobs {
+					var models []mongo.WriteModel
+					for i := r[0]; i <= r[1]; i++ {
+						name, dbn := fmt.Sprintf("%s%0*d", *userPrefix, *digits, i), fmt.Sprintf("%s%0*d", *dbPrefix, *digits, i)
+						e, err := auth.NewEntry(pw, 0, []string{dbn})
+						must(err)
+						models = append(models, mongo.NewReplaceOneModel().SetFilter(bson.D{{Key: "_id", Value: name}}).SetUpsert(true).SetReplacement(
+							bson.M{"_id": name, "iterations": e.Iterations, "salt": e.Salt, "storedKey": e.StoredKey, "serverKey": e.ServerKey, "databases": e.Databases}))
+					}
+					_, err := users.BulkWrite(ctx, models, options.BulkWrite().SetOrdered(false))
+					must(err)
+					if n := done.Add(int64(len(models))); n%2000 < int64(len(models)) {
+						fmt.Printf("  %d users written\n", n)
+					}
+				}
+			}()
 		}
-		fmt.Printf("users: %d (app-0001 .. app-%04d)\n", *apps, *apps)
+		for lo := *from; lo <= last; lo += 250 {
+			hi := lo + 249
+			if hi > last {
+				hi = last
+			}
+			jobs <- [2]int{lo, hi}
+		}
+		close(jobs)
+		wg.Wait()
+		fmt.Printf("users: %d (%s%0*d .. %s%0*d)\n", *apps, *userPrefix, *digits, *from, *userPrefix, *digits, last)
 	}
 }
 
