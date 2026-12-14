@@ -53,7 +53,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "connect:", err)
 		os.Exit(1)
 	}
-	defer client.Disconnect(ctx)
+	defer func() { _ = client.Disconnect(ctx) }()
 	db := client.Database(*dbName)
 
 	if *disable != "" || *enable != "" {
